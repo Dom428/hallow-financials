@@ -1,0 +1,11 @@
+# build output
+HallowFinancials.exe
+tests/FinancialsTests.exe
+tests/out/
+package/HallowFinancials.exe
+# never commit a vault, a backup or a secret key
+*.hfvault
+*.hfbackup
+*.bak
+secret-key-*.bin
+hello.bin

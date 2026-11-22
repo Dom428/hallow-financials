@@ -1,0 +1,54 @@
+HALLOW FINANCIALS - private personal finance on your PC
+
+Your accounts, spending, budgets, bills and subscriptions in one encrypted vault on this PC.
+No account to make, no cloud, no bank passwords. No admin needed.
+
+HOW TO INSTALL
+1. Right-click the zip > Properties > tick "Unblock" > OK
+2. Right-click the zip > Extract All
+3. Double-click INSTALL.bat (no admin needed)
+
+WHAT'S NEW IN 1.0
+- The first version: the encrypted vault, accounts, CSV / OFX / QFX import, optional SimpleFIN
+  sync, categories that learn, insights, subscriptions, bills, budgets, net worth, a cash-flow
+  estimate and the Gamer view. Light and dark mode.
+
+WHAT IT DOES
+- An encrypted vault, like Hallow Keys: your master password plus a Secret Key (shown once as your
+  Emergency Kit), Argon2id and AES-256-GCM. It locks itself after a few minutes without use and
+  when Windows locks or sleeps. Optional Windows Hello unlock. Every save is atomic, keeps a .bak
+  copy and one encrypted backup a day (the newest 14).
+- Accounts: checking, savings, credit card, cash, loan, investment (balance only) and custom, each
+  with a starting balance and a currency.
+- Import CSV (a column-mapping wizard that remembers each bank's layout), OFX and QFX statements
+  from your bank's website. Duplicates are skipped (FITID, then date + amount + description).
+- SimpleFIN Bridge (optional, off until you set it up): paste a setup token from simplefin.org to
+  sync transactions read-only. Your bank sign-in happens on SimpleFIN's side, never here.
+- Categories with rules (description contains / regex / amount range) that learn from your
+  corrections ("always categorise like this?"). Transfers between your own accounts are found and
+  kept out of spending.
+- Insights: spending by category and month, month vs last month, top merchants - charts with
+  their numbers in text too.
+- Subscription finder: recurring charges with their yearly cost and next expected date; mark one
+  as cancelled and it stops nagging.
+- Bills and reminders: a note a few days before each due date (through Hallow Hub when it runs).
+  Reminders only - nothing is ever paid.
+- Budgets per category with progress bars and optional rollover of leftovers.
+- Net worth over time, and a cash-flow forecast for 30 / 60 / 90 days - clearly an ESTIMATE.
+- Gamer view: games, in-game currency, skins and gaming subscriptions (Game Pass, PS Plus, Nitro,
+  Steam, Epic...) per month and per year.
+- Export your transactions as CSV, or the whole vault as an encrypted backup with its own password.
+
+WHAT IT NEVER DOES
+- Ask for or keep a bank password.
+- Move money, pay anything, or trade.
+- Give investment advice: it shows numbers and trends, never what to buy or sell.
+- Send your data anywhere. The only network use is the optional SimpleFIN sync you set up, and the
+  update check on GitHub.
+
+THE HALLOW FAMILY
+Other Hallow apps can see only whether it's locked, the date of the last import and how many bills
+are due soon - never amounts, merchants or names. "HallowFinancials.exe --cmd status" prints that.
+
+Your data: %APPDATA%\HallowFinancials (the vault, its backups, settings). Uninstalling keeps it.
+Icons: Font Awesome Free (CC BY 4.0) - see FontAwesome-LICENSE.txt.

@@ -1,0 +1,276 @@
+﻿// Hallow Financials pages: Net worth, the Cash-flow forecast (an estimate), the Gamer view, Categories & rules, and Settings.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+
+namespace HallowFinancials
+{
+    public partial class MainWindow
+    {
+        // ================= Net worth
+        FrameworkElement NetWorthPage()
+        {
+            var d = c.D; var sp = new StackPanel();
+            sp.Children.Add(W.PageHead("Net worth", "What you have minus what you owe, from your account balances at each month end (" + Home + " accounts)."));
+            var s = NetWorth.Series(d, c.Today, 24);
+            var now = s[s.Count - 1]; var yearAgo = s.Count >= 13 ? s[s.Count - 13] : s[0];
+            var stats = new WrapPanel();
+            stats.Children.Add(W.Stat("Net worth", Money.Fmt(now.Total, Home), (now.Total - yearAgo.Total >= 0 ? "up " : "down ") + Money.Fmt(Math.Abs(now.Total - yearAgo.Total), Home) + " in 12 months"));
+            stats.Children.Add(W.Stat("Assets", Money.Fmt(now.Assets, Home), "accounts with money in them"));
+            stats.Children.Add(W.Stat("Debts", Money.Fmt(-now.Debts, Home), "cards and loans", now.Debts < 0 ? "Text" : "Green"));
+            sp.Children.Add(stats);
+            var chart = new LineChart { Height = 280, Currency = Home, XLabels = s.Select(p => p.Day.ToString("MMM yy", CultureInfo.InvariantCulture)).ToList() };
+            chart.Lines.Add(new LineChart.Series { Name = "Net worth", Values = s.Select(p => p.Total).ToList(), Brush = "Chart1", Fill = "ChartFill" });
+            chart.Lines.Add(new LineChart.Series { Name = "Assets", Values = s.Select(p => p.Assets).ToList(), Brush = "Chart3" });
+            chart.Lines.Add(new LineChart.Series { Name = "Debts", Values = s.Select(p => p.Debts).ToList(), Brush = "Chart6" });
+            chart.Describe("Net worth over 24 months: from " + Money.Fmt(s[0].Total, Home) + " to " + Money.Fmt(now.Total, Home) + ". Assets now " + Money.Fmt(now.Assets, Home) + ", debts " + Money.Fmt(now.Debts, Home) + ".");
+            var cc = new StackPanel(); cc.Children.Add(chart); cc.Children.Add(new Border { Height = 8 });
+            var leg = new WrapPanel(); foreach (var x in new[] { new[] { "Chart1", "Net worth" }, new[] { "Chart3", "Assets" }, new[] { "Chart6", "Debts" } }) { var l = W.Legend(x[0], x[1], ""); l.Margin = new Thickness(0, 0, 18, 0); leg.Children.Add(l); }
+            cc.Children.Add(leg);
+            sp.Children.Add(Ui.Card(cc, 14)); sp.Children.Add(new Border { Height = 14 });
+            var rows = d.Accounts.Where(a => !a.Closed).OrderByDescending(a => Balances.Now(d, a)).Select(a => new UIElement[] { W.Cell(a.Name), W.Cell(AccountTypes.Label(a.Type), "Muted"),
+                W.Cell(Money.Fmt(Balances.At(d, a, c.Today.AddMonths(-12)), a.Currency), "Muted", true, true), W.MoneyText(Balances.Now(d, a), a.Currency, 12.5, false) }).ToList();
+            var tb = new StackPanel(); tb.Children.Add(Ui.Caps("By account")); tb.Children.Add(new Border { Height = 6 });
+            tb.Children.Add(W.Table(new double[] { 0, 200, 150, 150 }, new[] { "Account", "Type", " A year ago", "Now" }, rows));
+            sp.Children.Add(Ui.Card(tb, 14));
+            var others = NetWorth.Others(d);
+            if (others.Count > 0) sp.Children.Add(Ui.Muted("Not included (other currencies, no exchange rates are fetched): " + string.Join(", ", others.Select(a => a.Name + " " + Money.Fmt(Balances.Now(d, a), a.Currency))), 11.5, 0));
+            return Wrap(sp);
+        }
+
+        // ================= Forecast
+        int fcDays = 30;
+        FrameworkElement ForecastPage()
+        {
+            var d = c.D; var sp = new StackPanel();
+            var chips = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var n in new[] { 30, 60, 90 }) { var nn = n; var t = new ToggleButton { Content = n + " days", Style = Ui.S("Chip"), Margin = new Thickness(0, 0, 6, 0), IsChecked = fcDays == n }; t.Click += (s, e) => { fcDays = nn; BuildPage(); }; chips.Children.Add(t); }
+            sp.Children.Add(W.PageHead("Cash-flow forecast", "Checking, savings and cash (" + Home + ") for the next " + fcDays + " days.", chips));
+            sp.Children.Add(W.Note("This is an ESTIMATE, not a promise: it assumes your regular pay, bills and subscriptions keep coming as they have" + (d.ForecastEveryday ? ", plus your average everyday spending" : "") + ". Real life will differ. It isn't financial advice.", "Estimate", "EstimateFill", "triangle-exclamation"));
+            var f = Forecast.Run(d, c.Today, fcDays);
+            var cashAccts = d.Accounts.Where(a => !a.Closed && AccountTypes.Cash(a.Type) && NetWorth.Same(a.Currency, d.HomeCurrency)).ToList();
+            var hist = new List<decimal>(); for (int i = 30; i >= 1; i--) { var day = c.Today.AddDays(-i); hist.Add(cashAccts.Sum(a => Balances.At(d, a, day))); }
+            var vals = hist.Concat(new[] { f.Start }).Concat(f.Daily).ToList();
+            var labels = Enumerable.Range(-30, 31 + fcDays).Select(i => c.Today.AddDays(i).ToString("d MMM", CultureInfo.InvariantCulture)).ToList();
+            var stats = new WrapPanel();
+            stats.Children.Add(W.Stat("Today", Money.Fmt(f.Start, Home), cashAccts.Count + " cash account" + (cashAccts.Count == 1 ? "" : "s")));
+            stats.Children.Add(W.Stat("In " + fcDays + " days (estimate)", Money.Fmt(f.Daily.Count > 0 ? f.Daily[f.Daily.Count - 1] : f.Start, Home), "", "Estimate"));
+            stats.Children.Add(W.Stat("Lowest point (estimate)", Money.Fmt(f.Low, Home), f.LowDay == c.Today ? "today" : Dates.Nice(Dates.Str(f.LowDay)), f.Low < 0 ? "Red" : "Text"));
+            if (d.ForecastEveryday) stats.Children.Add(W.Stat("Everyday spending", Money.Fmt(f.Everyday, Home) + "/day", "average of the last 90 days"));
+            sp.Children.Add(stats);
+            var chart = new LineChart { Height = 260, Currency = Home, XLabels = labels, EstimateFrom = 30, ZeroLine = false };
+            chart.Lines.Add(new LineChart.Series { Name = "Balance", Values = vals, Brush = "Chart1", Fill = "ChartFill" });
+            chart.Describe("Cash balance for the last 30 days and an estimate for the next " + fcDays + ": today " + Money.Fmt(f.Start, Home) + ", estimated " + Money.Fmt(vals[vals.Count - 1], Home) + " at the end, lowest " + Money.Fmt(f.Low, Home) + ".");
+            sp.Children.Add(Ui.Card(chart, 14)); sp.Children.Add(new Border { Height = 10 });
+            var sw = Ui.Switch("Include average everyday spending (groceries, dining... not already a bill or subscription)", d.ForecastEveryday, v => { d.ForecastEveryday = v; Save(v ? "Everyday spending is in the estimate." : "Everyday spending is left out."); });
+            sp.Children.Add(sw); sp.Children.Add(new Border { Height = 10 });
+            var rows = f.Events.Take(40).Select(e => new UIElement[] { W.Cell(Dates.Nice(Dates.Str(e.Day)), "Muted", true), W.Cell(e.Name), W.Cell(e.Kind == "bill" ? "bill" : e.Kind == "income" ? "regular income" : "recurring charge", "Muted"), W.MoneyText(e.Amount, Home) }).ToList();
+            var eb = new StackPanel(); eb.Children.Add(Ui.Caps("Expected in the next " + fcDays + " days")); eb.Children.Add(new Border { Height = 6 });
+            if (rows.Count == 0) eb.Children.Add(Ui.Muted("Nothing regular found yet - import a few months of statements.", 12));
+            else eb.Children.Add(W.Table(new double[] { 120, 0, 160, 130 }, new[] { "Date", "What", "Kind", "Amount" }, rows));
+            sp.Children.Add(Ui.Card(eb, 14));
+            return Wrap(sp);
+        }
+
+        // ================= Gamer view
+        string gamerYear;
+        FrameworkElement GamerPage()
+        {
+            var d = c.D; var sp = new StackPanel();
+            var rows = Gamer.Rows(d);
+            var years = rows.Select(r => r.Txn.Date.Substring(0, 4)).Distinct().OrderByDescending(y => y).ToList();
+            var yo = new List<string[]> { new[] { "", "All time" } }; yo.AddRange(years.Select(y => new[] { y, y }));
+            sp.Children.Add(W.PageHead("Gamer view", "Games, in-game currency, skins and gaming subscriptions (Game Pass, PS Plus, Nitro, Steam, Epic...), found by merchant names.", W.Pick(yo, gamerYear ?? "", v => { gamerYear = v == "" ? null : v; BuildPage(); }, 140)));
+            var byMonth = Gamer.ByMonth(rows); var byYear = Gamer.ByYear(rows);
+            Func<string, decimal> M = k => byMonth.ContainsKey(k) ? byMonth[k] : 0;
+            var months = Dates.LastMonths(c.Today, 12);
+            var stats = new WrapPanel();
+            stats.Children.Add(W.Stat("This month", Money.Fmt(M(ThisMonth), Home), Dates.MonthLabel(ThisMonth)));
+            stats.Children.Add(W.Stat("Last 12 months", Money.Fmt(months.Sum(M), Home), Money.Fmt(months.Sum(M) / 12, Home) + " a month on average"));
+            var yr = c.Today.Year.ToString(); stats.Children.Add(W.Stat(yr + " so far", Money.Fmt(byYear.ContainsKey(yr) ? byYear[yr] : 0, Home), byYear.ContainsKey((c.Today.Year - 1).ToString()) ? Money.Fmt(byYear[(c.Today.Year - 1).ToString()], Home) + " in " + (c.Today.Year - 1) : ""));
+            sp.Children.Add(stats);
+            var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+            var bars = new BarChart { Height = 220, Currency = Home, Labels = months.Select(Dates.ShortMonth).ToList(), Values = months.Select(M).ToList(), Highlight = 11, BarBrush = "Chart2" };
+            bars.Describe("Gaming spending per month: " + string.Join(", ", months.Select(m => Dates.MonthLabel(m) + " " + Money.Fmt(M(m), Home))));
+            var l = new StackPanel(); l.Children.Add(Ui.Caps("Per month")); l.Children.Add(new Border { Height = 8 }); l.Children.Add(bars);
+            if (byYear.Count > 0) { l.Children.Add(new Border { Height = 10 }); l.Children.Add(Ui.Caps("Per year")); l.Children.Add(new Border { Height = 6 }); foreach (var y in byYear.OrderByDescending(kv => kv.Key)) l.Children.Add(W.Legend("Chart2", y.Key, Money.Fmt(y.Value, Home))); }
+            g.Children.Add(Ui.Card(l, 14));
+            var kp = new StackPanel();
+            var kinds = Gamer.ByKind(rows, gamerYear).OrderByDescending(kv => kv.Value).ToList(); var plats = Gamer.ByPlatform(rows, gamerYear).OrderByDescending(kv => kv.Value).ToList();
+            kp.Children.Add(Ui.Caps("By kind" + (gamerYear != null ? " - " + gamerYear : ""))); kp.Children.Add(new Border { Height = 6 });
+            for (int i = 0; i < kinds.Count; i++) kp.Children.Add(W.Legend(ChartBase.Color(i + 1), kinds[i].Key, Money.Fmt(kinds[i].Value, Home)));
+            if (kinds.Count == 0) kp.Children.Add(Ui.Muted("No gaming spending found.", 12));
+            kp.Children.Add(new Border { Height = 12 }); kp.Children.Add(Ui.Caps("By platform")); kp.Children.Add(new Border { Height = 6 });
+            for (int i = 0; i < Math.Min(10, plats.Count); i++) kp.Children.Add(W.Legend(ChartBase.Color(i + 3), plats[i].Key, Money.Fmt(plats[i].Value, Home)));
+            var rc = Ui.Card(kp, 14); Grid.SetColumn(rc, 2); g.Children.Add(rc);
+            sp.Children.Add(g); sp.Children.Add(new Border { Height = 14 });
+            var recent = rows.Where(x => gamerYear == null || x.Txn.Date.StartsWith(gamerYear)).OrderByDescending(x => x.Txn.Date).Take(25).Select(x => new UIElement[] { W.Cell(Dates.Nice(x.Txn.Date), "Muted", true), W.Cell(x.Txn.Description), W.Cell(x.Hit.Platform, "TextSoft"), W.Cell(x.Hit.Kind, "Muted"), W.MoneyText(x.Txn.Amount, Home) }).ToList();
+            var rb = new StackPanel(); rb.Children.Add(Ui.Caps("Recent")); rb.Children.Add(new Border { Height = 6 });
+            rb.Children.Add(W.Table(new double[] { 110, 0, 130, 150, 110 }, new[] { "Date", "Description", "Platform", "Kind", "Amount" }, recent));
+            sp.Children.Add(Ui.Card(rb, 14));
+            return Wrap(sp);
+        }
+
+        // ================= Categories & rules
+        Rule editRule; bool newRule;
+        FrameworkElement RulesPage()
+        {
+            var d = c.D; var sp = new StackPanel();
+            sp.Children.Add(W.PageHead("Categories & rules", "Rules sort new transactions: yours and learned ones first (newest first), then the starting ones. Ones you set by hand never change.",
+                Ui.Btn("Run rules again", () => { var n = Categorizer.Apply(d, d.Txns); var t = Transfers.Detect(d); Save("Re-sorted: " + n + " changed" + (t > 0 ? ", " + t + " transfers found" : "") + "."); }),
+                Ui.Btn("Add rule", () => { newRule = true; editRule = null; BuildPage(); }, true)));
+            if (newRule || editRule != null) sp.Children.Add(RuleEditor());
+            var rows = new List<UIElement[]>(); var list = Categorizer.Ordered(d).ToList();
+            foreach (var r in list)
+            {
+                var rr = r;
+                var what = r.Kind == "contains" ? "description contains \"" + r.Text + "\"" : r.Kind == "regex" ? "matches " + (r.Text.Length > 70 ? r.Text.Substring(0, 70) + "..." : r.Text) : "any description";
+                var range = r.Min.HasValue || r.Max.HasValue ? (r.Min.HasValue ? Money.Fmt(r.Min.Value, Home) : "...") + " to " + (r.Max.HasValue ? Money.Fmt(r.Max.Value, Home) : "...") : "";
+                var acct = r.AccountId == null ? "" : (d.AccountById(r.AccountId) == null ? "?" : d.AccountById(r.AccountId).Name);
+                var tag = r.Learned ? "learned" : r.BuiltIn ? "starting rule" : "yours";
+                var del = Ui.Btn("Delete", () => { d.Rules.Remove(rr); Save("Rule deleted (transactions keep their category until you run the rules again)."); }); del.Padding = new Thickness(8, 2, 8, 2);
+                rows.Add(new UIElement[] { W.Cell(what, null, r.Kind == "regex"), W.Cell(range + (acct.Length > 0 ? (range.Length > 0 ? " \u00B7 " : "") + acct : ""), "Muted"), W.Cell("\u2192 " + d.CatName(r.Category), "TextSoft"), W.Cell(tag, r.Learned ? "Lilac" : "Muted"), del });
+            }
+            var rb = new StackPanel(); rb.Children.Add(Ui.Caps("Rules (" + list.Count + ")")); rb.Children.Add(new Border { Height = 6 });
+            rb.Children.Add(W.Table(new double[] { 0, 210, 170, 110, 90 }, new[] { "When", "Amount / account", "Category", "", "" }, rows, i => { if (!list[i].BuiltIn) { editRule = list[i]; newRule = false; BuildPage(); } }));
+            sp.Children.Add(Ui.Card(rb, 14)); sp.Children.Add(new Border { Height = 14 });
+            var cb = new StackPanel(); cb.Children.Add(Ui.Caps("Categories")); cb.Children.Add(new Border { Height = 8 });
+            var wp = new WrapPanel();
+            foreach (var cat in d.Categories)
+            {
+                var n = d.Txns.Count(t => t.Category == cat.Id);
+                var chip = new Border { Background = Ui.R("PanelHi"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 8) };
+                var row = new StackPanel { Orientation = Orientation.Horizontal }; var ic = Icons.Make(Icons.Get(cat.Icon) != null ? cat.Icon : "tag", 12, Ui.R(cat.Kind == "income" ? "Green" : cat.Kind == "transfer" ? "Muted" : "Lilac")); ic.Margin = new Thickness(0, 0, 7, 0); row.Children.Add(ic);
+                row.Children.Add(new TextBlock { Text = cat.Name }); row.Children.Add(new TextBlock { Text = "  " + n, Foreground = Ui.R("Muted"), FontFamily = Ui.Mono, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+                chip.Child = row; wp.Children.Add(chip);
+            }
+            cb.Children.Add(wp);
+            cb.Children.Add(Ui.Muted("Transfers between your own accounts are found automatically (money out of one, the same amount into another within a few days) and kept out of spending and income. Income and Transfers are never counted as spending.", 11.5, 0));
+            sp.Children.Add(Ui.Card(cb, 14));
+            return Wrap(sp);
+        }
+        FrameworkElement RuleEditor()
+        {
+            var d = c.D; var r = editRule; bool isNew = r == null; var box = new StackPanel();
+            box.Children.Add(Ui.T(isNew ? "New rule" : "Edit rule", 14, true, null, 8));
+            string kind = isNew ? "contains" : r.Kind;
+            var g = new WrapPanel();
+            g.Children.Add(Pad(W.Labeled("When", W.Pick(new List<string[]> { new[] { "contains", "Description contains" }, new[] { "regex", "Description matches (regex)" }, new[] { "amount", "Amount is in a range" } }, kind, v => kind = v, 220))));
+            var text = Ui.Field(isNew ? "" : r.Text, 240); g.Children.Add(Pad(W.Labeled("Text", text)));
+            var min = Ui.Field(isNew || !r.Min.HasValue ? "" : r.Min.Value.ToString("0.00", CultureInfo.InvariantCulture), 100); g.Children.Add(Pad(W.Labeled("Amount from", min)));
+            var max = Ui.Field(isNew || !r.Max.HasValue ? "" : r.Max.Value.ToString("0.00", CultureInfo.InvariantCulture), 100); g.Children.Add(Pad(W.Labeled("to", max)));
+            box.Children.Add(g);
+            var g2 = new WrapPanel();
+            var ao = new List<string[]> { new[] { "", "Any account" } }; ao.AddRange(W.AccountOptions(d)); string acct = isNew || r.AccountId == null ? "" : r.AccountId;
+            g2.Children.Add(Pad(W.Labeled("Account", W.Pick(ao, acct, v => acct = v, 190))));
+            string cat = isNew ? "other" : r.Category; g2.Children.Add(Pad(W.Labeled("Category", W.Pick(W.CategoryOptions(d, false), cat, v => cat = v, 190))));
+            box.Children.Add(g2);
+            box.Children.Add(Ui.Muted("Amounts are signed: money out is negative (e.g. from -50 to -0.01 = purchases under 50).", 11.5, 6));
+            var msg = new TextBlock { Foreground = Ui.R("Red"), Margin = new Thickness(0, 0, 0, 6) }; box.Children.Add(msg);
+            var row = new WrapPanel();
+            row.Children.Add(Ui.Btn("Save", () =>
+            {
+                decimal a = 0, b = 0; bool hasMin = min.Text.Trim().Length > 0, hasMax = max.Text.Trim().Length > 0;
+                if (hasMin && !Money.TryParse(min.Text, false, out a) || hasMax && !Money.TryParse(max.Text, false, out b)) { msg.Text = "The amounts aren't numbers."; return; }
+                if (kind != "amount" && text.Text.Trim().Length == 0) { msg.Text = "Type the text to look for."; return; }
+                if (kind == "regex" && !Categorizer.ValidRegex(text.Text)) { msg.Text = "That regular expression isn't valid."; return; }
+                if (kind == "amount" && !hasMin && !hasMax) { msg.Text = "Give at least one end of the range."; return; }
+                if (isNew) { r = new Rule { Created = DateTime.Now.ToString("s") }; d.Rules.Add(r); }
+                r.Kind = kind; r.Text = kind == "contains" ? text.Text.Trim().ToLowerInvariant() : text.Text.Trim(); r.Min = hasMin ? a : (decimal?)null; r.Max = hasMax ? b : (decimal?)null; r.AccountId = acct == "" ? null : acct; r.Category = cat;
+                var n = Categorizer.Apply(d, d.Txns);
+                editRule = null; newRule = false; Save("Rule saved - " + n + " transaction" + (n == 1 ? "" : "s") + " re-sorted.");
+            }, true));
+            row.Children.Add(Ui.Btn("Cancel", () => { editRule = null; newRule = false; BuildPage(); }));
+            box.Children.Add(row);
+            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.BorderBrush = Ui.R("AccentBrush"); return card;
+        }
+
+        // ================= Settings
+        string backupMsg; bool showKey;
+        FrameworkElement SettingsPage()
+        {
+            var d = c.D; var sp = new StackPanel();
+            sp.Children.Add(W.PageHead("Settings", null));
+            Func<string, StackPanel> Card = title => { var b = new StackPanel(); b.Children.Add(Ui.Caps(title, 11)); b.Children.Add(new Border { Height = 8 }); var cd = Ui.Card(b, 16); cd.Margin = new Thickness(0, 0, 0, 14); sp.Children.Add(cd); return b; };
+            // look
+            var look = Card("Look");
+            var lr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            foreach (var o in new[] { new[] { "hallow", "Follow Hallow" }, new[] { "light", "Light" }, new[] { "dark", "Dark" } })
+            { var id = o[0]; var t = new ToggleButton { Content = o[1], Style = Ui.S("Chip"), Margin = new Thickness(0, 0, 6, 0), IsChecked = (c.S.Look ?? "hallow") == id }; t.Click += (s, e) => { c.SetLook(id); BuildPage(); }; lr.Children.Add(t); }
+            look.Children.Add(lr);
+            var mode = Look.ReadMode();
+            look.Children.Add(Ui.Muted("Follow Hallow uses Hallow Toolkit's Light / Dark / Same as Windows (now: " + (mode == "system" ? "same as Windows" : mode) + "). Light or Dark here is for Hallow Financials only.", 11.5, 6));
+            look.Children.Add(Ui.Switch("Use the Hallow accent colour", c.S.UseHallowAccent, v => { c.S.UseHallowAccent = v; c.S.Save(); c.ApplyAccent(); }));
+            // security
+            var sec = Card("Security");
+            sec.Children.Add(Ui.Muted("Your vault: " + (c.V == null ? "" : c.V.KdfDescription) + " + Secret Key, AES-256-GCM. Saved atomically with a .bak copy and one encrypted backup a day (the newest 14) in the data folder.", 11.5, 10));
+            var al = new List<string[]> { new[] { "1", "1 minute" }, new[] { "2", "2 minutes" }, new[] { "5", "5 minutes" }, new[] { "10", "10 minutes" }, new[] { "15", "15 minutes" }, new[] { "30", "30 minutes" }, new[] { "60", "1 hour" } };
+            sec.Children.Add(W.Labeled("Lock after this long without use (and always when Windows locks or sleeps)", W.Pick(al, c.S.AutoLockMinutes.ToString(), v => { c.S.AutoLockMinutes = int.Parse(v); c.S.Save(); c.WriteStatus(); Rebuild(); }, 160)));
+            if (Snap.On || Hello.Available() || c.S.UseHello)
+                sec.Children.Add(Ui.Switch("Unlock with Windows Hello (face, fingerprint or PIN). Convenience, not extra security: Windows keeps the vault key for your account; the master password always works.", c.S.UseHello && (Hello.Enabled || Snap.On), v => { var e = c.SetHello(v); Say(e ?? (v ? "Windows Hello unlock is on." : "Windows Hello unlock is off.")); BuildPage(); }));
+            var pw1 = W.Pass(220); var pw2 = W.Pass(220); var pwRow = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            pwRow.Children.Add(Pad(W.Labeled("New master password", pw1))); pwRow.Children.Add(Pad(W.Labeled("Again", pw2)));
+            var chg = Ui.Btn("Change master password", () => { var p = Controller.PasswordProblem(pw1.Password, pw2.Password); if (p != null) { Say(p); return; } var np = pw1.Password; pw1.Clear(); pw2.Clear(); c.ChangePassword(np, e => Say(e ?? "Master password changed. Your Secret Key stays the same.")); });
+            chg.VerticalAlignment = VerticalAlignment.Bottom; chg.Margin = new Thickness(0, 0, 0, 8); pwRow.Children.Add(chg);
+            sec.Children.Add(pwRow);
+            var kr = new WrapPanel();
+            kr.Children.Add(Ui.Btn(showKey ? "Hide Secret Key" : "Show Secret Key (Emergency Kit)", () => { showKey = !showKey; BuildPage(); }));
+            sec.Children.Add(kr);
+            if (showKey) { var k = Snap.On ? "HF-EXAMPL-E2KEY3-NOTRE4-AL5678-ABCD9Z" : c.ShowSecretKey(); var tb = new TextBox { Text = k ?? "(this PC doesn't keep it)", IsReadOnly = true, Style = Ui.S("Field"), Width = 420, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) }; sec.Children.Add(tb); }
+            // reminders + money
+            var gen = Card("Bills and money");
+            gen.Children.Add(Ui.Switch("Bill reminders (a note through Hallow Hub, or this app's tray icon, a few days before - it says how many bills are due, never amounts or names)", c.S.Reminders, v => { c.S.Reminders = v; c.S.Save(); }));
+            var hc = Ui.Field(d.HomeCurrency, 80); var hcr = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) }; hcr.Children.Add(Pad(W.Labeled("Home currency (insights, budgets and net worth use accounts in this currency)", hc)));
+            var hcb = Ui.Btn("Set", () => { var v = hc.Text.Trim().ToUpperInvariant(); if (!System.Text.RegularExpressions.Regex.IsMatch(v, "^[A-Z]{3}$")) { Say("A 3-letter code like USD, EUR or GBP."); return; } d.HomeCurrency = v; Save("Home currency is " + v + "."); }); hcb.VerticalAlignment = VerticalAlignment.Bottom; hcb.Margin = new Thickness(0, 0, 0, 8); hcr.Children.Add(hcb);
+            gen.Children.Add(hcr);
+            // export
+            var ex = Card("Export and backup");
+            ex.Children.Add(Ui.Muted("A CSV export is plain text - anyone who gets the file can read it. The encrypted backup is the whole vault under a password you pick (Argon2id + AES-256-GCM): Restore opens it on any PC with just that password.", 11.5, 10));
+            var er = new WrapPanel();
+            er.Children.Add(Ui.Btn("Export transactions (CSV)...", () =>
+            {
+                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "CSV|*.csv", FileName = "hallow-financials-" + Dates.Str(c.Today) + ".csv" };
+                if (dlg.ShowDialog(this) != true) return;
+                try { Export.WriteCsv(d, dlg.FileName); Say("Exported " + d.Txns.Count + " transactions."); } catch (Exception e) { Say("Couldn't export: " + e.Message); }
+            }));
+            ex.Children.Add(er);
+            var bp1 = W.Pass(200); var bp2 = W.Pass(200); var br = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            br.Children.Add(Pad(W.Labeled("Backup password", bp1))); br.Children.Add(Pad(W.Labeled("Again", bp2)));
+            var bb = Ui.Btn("Save encrypted backup...", () =>
+            {
+                var p = Controller.PasswordProblem(bp1.Password, bp2.Password); if (p != null) { Say(p); return; }
+                var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "Hallow Financials backup|*.hfbackup", FileName = "hallow-financials-" + Dates.Str(c.Today) + ".hfbackup" };
+                if (dlg.ShowDialog(this) != true) return;
+                var pw = Encoding.UTF8.GetBytes(bp1.Password); bp1.Clear(); bp2.Clear(); var file = dlg.FileName; var copy = d.Clone();
+                c.Run(() => { try { Vault.WriteExport(file, pw, copy); return true; } finally { Gcm.Wipe(pw); } }, (r, e) => Say(e ?? "Encrypted backup saved."), "Encrypting the backup...");
+            }); bb.VerticalAlignment = VerticalAlignment.Bottom; bb.Margin = new Thickness(0, 0, 8, 8); br.Children.Add(bb);
+            ex.Children.Add(br);
+            var rr = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) }; var rp = W.Pass(200); rr.Children.Add(Pad(W.Labeled("Restore: the backup's password", rp)));
+            var rb = Ui.Btn("Restore from backup...", () =>
+            {
+                if (rp.Password.Length == 0) { Say("Type the backup's password first."); return; }
+                var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Hallow Financials backup|*.hfbackup;*.hfvault|All files|*.*" };
+                if (dlg.ShowDialog(this) != true) return;
+                if (!Dialogs.Confirm(this, "Replace everything with the backup?", "Your accounts, transactions, rules, bills and budgets are replaced by the backup's. Today's daily copy in the backups folder keeps what you have now.", "Restore", true)) return;
+                var pw = Encoding.UTF8.GetBytes(rp.Password); rp.Clear(); var file = dlg.FileName;
+                c.Run(() => { try { return Vault.ReadExport(file, pw); } finally { Gcm.Wipe(pw); } }, (data, e) => { if (e != null) { Say(e); return; } if (c.V == null) return; c.V.Data = data; data.Fix(); ResetPageState(); Save("Restored from the backup."); }, "Opening the backup...");
+            }); rb.VerticalAlignment = VerticalAlignment.Bottom; rb.Margin = new Thickness(0, 0, 0, 8); rr.Children.Add(rb);
+            ex.Children.Add(rr);
+            // hallow
+            var h = Card("Hallow family");
+            h.Children.Add(Ui.Switch("Use the Hallow icon (Hallow Hub's tray menu shows Hallow Financials; its own icon hides while Hub lists it)", c.S.UseHallowIcon, v => { c.S.UseHallowIcon = v; c.S.Save(); c.CheckHost(); }));
+            h.Children.Add(Ui.Switch("Start with Windows (in the tray, locked)", c.StartsWithWindows(), v => c.SetStartWithWindows(v)));
+            h.Children.Add(Ui.Muted("Hallow Hub and other Hallow apps can only see whether Hallow Financials is locked, the date of the last import and how many bills are due soon - never amounts, merchants or names.", 11.5, 8));
+            var hr = new WrapPanel(); hr.Children.Add(Ui.Btn("Check for updates", () => c.CheckForUpdate(true))); hr.Children.Add(Ui.Btn("Open data folder", () => { if (!Snap.On) try { System.Diagnostics.Process.Start("explorer.exe", "\"" + FinSettings.Dir + "\""); } catch { } }));
+            h.Children.Add(hr);
+            sp.Children.Add(Ui.Muted("Hallow Financials shows your own numbers and trends. It never moves money, never pays bills, never asks for bank passwords and never recommends buying or selling anything - it isn't financial advice.", 11.5, 0));
+            return Wrap(sp);
+        }
+    }
+}

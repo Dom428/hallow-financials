@@ -1,0 +1,111 @@
+# Hallow Financials
+
+**Private personal finance on your PC.**
+
+Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts, spending, budgets, bills and subscriptions in one
+**encrypted vault on this PC** - no account to make, no cloud, **no bank passwords**. Import the CSV, OFX or QFX files your bank's
+website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
+never pays anything and never tells you what to buy or sell. Light and dark mode.
+
+![Overview: net worth, spending this month by category, spending per month, bills and budgets (made-up household)](docs/overview.png)
+
+## What it does
+
+- **An encrypted vault**, built like [Hallow Keys](https://github.com/Dom428/hallow-keys)': a random 256-bit data key encrypts
+  everything with **AES-256-GCM** (Windows CNG, a fresh nonce on every save, the whole header as associated data). The data key is
+  wrapped by your **master password** (**Argon2id**, 256 MiB, 4 passes, 4 lanes) mixed with a **Secret Key** (128 random bits,
+  `HF-XXXXXX-...`, kept on this PC with DPAPI and shown once as your **Emergency Kit**) through HKDF-SHA256 - so a copy of the vault
+  file alone can't be attacked by guessing passwords. It **locks itself** after a few minutes without use (you pick: 1 minute to
+  an hour) and whenever Windows locks or sleeps. Optional **Windows Hello** unlock. Saves are atomic (temp file, write-through,
+  replace), keep the previous file as `.bak` and **one encrypted copy a day** (the newest 14) in `backups\`.
+- **Accounts**: checking, savings, credit card, cash, loan, investment (balance only) and custom - each with a starting balance and
+  a currency. Balances come from the starting balance, the transactions since, and any balance a statement or SimpleFIN gave.
+- **Import**
+  - **CSV** with a **column-mapping wizard**: date / description / amount *or* debit + credit / balance / memo, the date format
+    (detected, changeable), decimal comma, "purchases are positive" - with a live preview of what each row becomes.
+    It's **remembered per bank** (by the file's header row) and used automatically next time.
+  - **OFX / QFX**, both the old **SGML** flavour (leaf tags never closed) and the **XML** one, with a parser written for it: bank
+    and credit card statements, several in one file, ledger balances, `PAYEE` blocks, decimal commas. The account number is
+    only kept as its last 4 digits.
+  - **Duplicates are skipped across imports**: the same FITID, otherwise the same amount within 3 days with a similar
+    description (merchant names, words, edit distance). Two real coffees on one day both come in. Any import can be undone.
+  - **SimpleFIN Bridge (optional, off until you set it up)**: paste a setup token from simplefin.org (you sign in to your bank
+    *there*); it's claimed once into an access address kept **only inside the encrypted vault**. **Sync** fetches your accounts and
+    transactions read-only (pending ones skipped, duplicates skipped).
+- **Categories**: Groceries, Dining, Bills, Rent/Mortgage, Transport, Shopping, Subscriptions, Games, Entertainment, Health,
+  Utilities, Insurance, Travel, Income, Transfers and more. **Rules**: description contains / regex / amount range (optionally
+  for one account) -> category. When you change a category it asks **"always categorise like this?"** and learns a rule; ones you
+  set by hand never change. **Transfers between your own accounts** (money out of one, the same amount into another within a few
+  days - card payments too) are paired and **kept out of spending and income**.
+- **Insights**: spending by category (donut) and by month (bars), **month vs last month** per category, **top merchants** -
+  every chart also lists its numbers as text and has an accessible description.
+- **Subscription finder**: the same merchant, a similar amount, a regular interval (weekly to yearly; one missed payment is fine;
+  amounts that swing, like fuel, aren't subscriptions). Each with its **yearly cost** and **next expected date**. **Mark as
+  cancelled** and it stops counting; **Make a bill** turns it into a reminder. Rent and utilities are listed apart as regular bills.
+- **Bills and reminders**: due dates (once, weekly, monthly, quarterly, yearly) with a reminder a few days before through
+  **Hallow Hub's notify** (or its own tray icon). The reminder says how many bills are due - never amounts or names - and works
+  even while the vault is locked. **Reminders only: nothing is ever paid.**
+- **Budgets** per category with progress bars (green / amber / red) and optional **rollover** of leftovers (overspending isn't carried).
+- **Net worth over time** from your account balances at each month end (assets, debts, total), and per account.
+- **Cash-flow forecast** for the next **30 / 60 / 90 days** from your checking, savings and cash: regular income, bills, recurring
+  charges and (optionally) your average everyday spending - clearly labelled an **ESTIMATE**, never advice.
+- **Gamer view**: games, **in-game currency** (V-Bucks, Robux, Riot points...), **skins** and **gaming subscriptions** (Game Pass,
+  PS Plus, Discord Nitro, Nintendo Switch Online, EA Play...) from Steam, Epic, PlayStation, Xbox, Nintendo and more, found by
+  merchant names - per month, per year, per kind and per platform.
+- **Export**: your transactions as **CSV** (spreadsheet formulas neutralised), or the whole vault as an **encrypted backup** under a
+  password you pick (Argon2id + AES-256-GCM) that **Restore** opens on any PC with just that password.
+
+| | |
+|---|---|
+| ![Transactions with "always categorise like this?"](docs/transactions.png) | ![The CSV mapping wizard with a live preview](docs/import-csv.png) |
+| ![Subscriptions with yearly cost and next date](docs/subscriptions.png) | ![The cash-flow forecast, labelled an estimate](docs/forecast.png) |
+| ![The Gamer view](docs/gamer.png) | ![Insights in light mode](docs/insights-light.png) |
+
+*All pictures show a made-up household (`--snap`), never real data.*
+
+## What it never does
+
+- Ask for or keep a **bank password**.
+- **Move money**, pay a bill, trade or transfer anything.
+- Give **investment advice**: it shows your own numbers and trends; it never recommends buying or selling anything. Investment
+  accounts are balance only.
+- **Send your data anywhere.** The only network use is the optional SimpleFIN sync you set up and the update check on GitHub.
+
+## Install
+
+1. Download `Hallow.Financials.zip` from the [latest release](https://github.com/Dom428/hallow-financials/releases/latest).
+2. Right-click the zip > Properties > **Unblock**, then Extract All.
+3. Double-click `INSTALL.bat` (no admin needed). It installs to `%LOCALAPPDATA%\Programs\Hallow Financials`.
+
+Your data stays in `%APPDATA%\HallowFinancials`: `vault.hfvault` (+ `.bak`), `backups\`, the Secret Key for this PC
+(`secret-key-*.bin`, DPAPI) and `settings.json` (look, auto-lock, reminders - nothing financial). Uninstalling keeps it.
+Updates come from GitHub releases after you click Update; the download is checked against GitHub's SHA-256.
+
+## The Hallow family
+
+- Pipe `HallowFamily.Financials.<user>` (this Windows user only): `ping`, `status`, `open [overview|accounts|transactions|import|
+  insights|budgets|subscriptions|bills|networth|forecast|gamer|rules|settings]`, `menu`, `invoke <id>`, `lock`, `quit`.
+  `HallowFinancials.exe --cmd "<line>"` sends a line and prints the reply.
+- `status` / `status.json`: `{ "app":"Financials","version":"1.0","running":true,"vault":true,"locked":true,"lastImport":"2026-11-19",
+  "billsDueSoon":2,"reminders":true,"autoLockMinutes":5,"hello":false,"look":"dark","startsWithWindows":false,"lastCrash":null }` -
+  **never amounts, merchants, account or bill names**.
+- Hallow Hub hosts its tray icon ("one Hallow icon") and shows its bill reminders. The accent colour and light / dark follow
+  `%APPDATA%\Hallow\theme.json` (or Settings > Look). Crash reports stay on this PC and never contain vault data.
+
+## Build
+
+Windows' own C# compiler (.NET Framework 4.8), nothing to install:
+
+```powershell
+.\build.ps1          # HallowFinancials.exe
+.\build.ps1 -Tests   # + tests\FinancialsTests.exe
+```
+
+`tests\FinancialsTests.exe` runs ~225 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
+HKDF vectors, the vault file (wrong password, tampering, nonces, the Secret Key, backups, Windows Hello via a stub), CSV mapping
+(US, European, no header), OFX / QFX in four bank styles, duplicates, transfers, rules and learning, recurring charges on
+synthetic histories, budgets, the forecast, net worth, bills, the Gamer view, SimpleFIN claim + sync against a local stand-in,
+light-mode contrast, and the family pipe of a headless test copy. `HallowFinancials.exe --snap <folder>` renders every page in
+dark and light with the made-up household, off-screen.
+
+Icons: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0).
