@@ -148,7 +148,7 @@ namespace HallowFinancials
             }, true);
             go.IsEnabled = ok > 0; btns.Children.Add(go); btns.Children.Add(Ui.Btn("Cancel", () => { csv = null; BuildPage(); }));
             box.Children.Add(btns);
-            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.BorderBrush = Ui.R("AccentBrush"); return card;
+            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.Background = Ui.R("PanelHi"); return card;
         }
         static string ImportSaid(Importer.Result r) { return "Imported " + r.Added + " transaction" + (r.Added == 1 ? "" : "s") + (r.Duplicates > 0 ? ", skipped " + r.Duplicates + " already here" : "") + (r.Transfers > 0 ? ", found " + r.Transfers + " transfer" + (r.Transfers == 1 ? "" : "s") + " between your accounts" : "") + "."; }
 
@@ -194,7 +194,7 @@ namespace HallowFinancials
             }, true);
             go.IsEnabled = total > 0; btns.Children.Add(go); btns.Children.Add(Ui.Btn("Cancel", () => { ofx = null; BuildPage(); }));
             box.Children.Add(btns);
-            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.BorderBrush = Ui.R("AccentBrush"); return card;
+            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.Background = Ui.R("PanelHi"); return card;
         }
 
         FrameworkElement SimpleFinCard()

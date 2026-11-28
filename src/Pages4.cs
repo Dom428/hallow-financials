@@ -145,7 +145,7 @@ namespace HallowFinancials
             foreach (var cat in d.Categories)
             {
                 var n = d.Txns.Count(t => t.Category == cat.Id);
-                var chip = new Border { Background = Ui.R("PanelHi"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 8) };
+                var chip = new Border { Background = Ui.R("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 8) };
                 var row = new StackPanel { Orientation = Orientation.Horizontal }; var ic = Icons.Make(Icons.Get(cat.Icon) != null ? cat.Icon : "tag", 12, Ui.R(cat.Kind == "income" ? "Green" : cat.Kind == "transfer" ? "Muted" : "Lilac")); ic.Margin = new Thickness(0, 0, 7, 0); row.Children.Add(ic);
                 row.Children.Add(new TextBlock { Text = cat.Name }); row.Children.Add(new TextBlock { Text = "  " + n, Foreground = Ui.R("Muted"), FontFamily = Ui.Mono, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
                 chip.Child = row; wp.Children.Add(chip);
@@ -188,7 +188,7 @@ namespace HallowFinancials
             }, true));
             row.Children.Add(Ui.Btn("Cancel", () => { editRule = null; newRule = false; BuildPage(); }));
             box.Children.Add(row);
-            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.BorderBrush = Ui.R("AccentBrush"); return card;
+            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.Background = Ui.R("PanelHi"); return card;
         }
 
         // ================= Settings
@@ -226,8 +226,8 @@ namespace HallowFinancials
             // reminders + money
             var gen = Card("Bills and money");
             gen.Children.Add(Ui.Switch("Bill reminders (a note through Hallow Hub, or this app's tray icon, a few days before - it says how many bills are due, never amounts or names)", c.S.Reminders, v => { c.S.Reminders = v; c.S.Save(); }));
-            var hc = Ui.Field(d.HomeCurrency, 80); var hcr = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) }; hcr.Children.Add(Pad(W.Labeled("Home currency (insights, budgets and net worth use accounts in this currency)", hc)));
-            var hcb = Ui.Btn("Set", () => { var v = hc.Text.Trim().ToUpperInvariant(); if (!System.Text.RegularExpressions.Regex.IsMatch(v, "^[A-Z]{3}$")) { Say("A 3-letter code like USD, EUR or GBP."); return; } d.HomeCurrency = v; Save("Home currency is " + v + "."); }); hcb.VerticalAlignment = VerticalAlignment.Bottom; hcb.Margin = new Thickness(0, 0, 0, 8); hcr.Children.Add(hcb);
+            var hc = Ui.Field(d.HomeCurrency, 80); var hcRow = new StackPanel { Orientation = Orientation.Horizontal };   // v1.1: Set sits right beside its field
+            var hcb = Ui.Btn("Set", () => { var v = hc.Text.Trim().ToUpperInvariant(); if (!System.Text.RegularExpressions.Regex.IsMatch(v, "^[A-Z]{3}$")) { Say("A 3-letter code like USD, EUR or GBP."); return; } d.HomeCurrency = v; Save("Home currency is " + v + "."); }); hcb.Margin = new Thickness(8, 0, 0, 0); hcRow.Children.Add(hc); hcRow.Children.Add(hcb); var hcr = W.Labeled("Home currency (insights, budgets and net worth use accounts in this currency)", hcRow); hcr.Margin = new Thickness(0, 10, 0, 8); System.Windows.Automation.AutomationProperties.SetName(hc, "Home currency");
             gen.Children.Add(hcr);
             // export
             var ex = Card("Export and backup");

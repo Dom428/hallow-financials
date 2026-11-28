@@ -146,7 +146,7 @@ namespace HallowFinancials
                 d.Txns.RemoveAll(t => t.AccountId == a.Id); d.Accounts.Remove(a); editAccount = null; Save("Deleted.");
             }));
             box.Children.Add(row);
-            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.BorderBrush = Ui.R("AccentBrush");
+            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.Background = Ui.R("PanelHi");
             return card;
         }
         static FrameworkElement Pad(FrameworkElement e) { e.Margin = new Thickness(0, 0, 14, 8); return e; }
@@ -157,7 +157,7 @@ namespace HallowFinancials
         FrameworkElement TransactionsPage()
         {
             var d = c.D; var dock = new DockPanel { Margin = new Thickness(24, 18, 24, 12) };
-            var head = W.PageHead("Transactions", null, Ui.Btn("Add cash / manual", () => { newTxn = true; BuildPage(); }), Ui.Btn("Import", () => Show("import"), true));
+            var head = W.PageHead("Transactions", null, Ui.Ghost("Add cash / manual", () => { newTxn = true; BuildPage(); }), Ui.Btn("Import", () => Show("import"), true));
             DockPanel.SetDock(head, Dock.Top); dock.Children.Add(head);
             // filters
             var f = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
@@ -227,7 +227,7 @@ namespace HallowFinancials
             dp.Children.Add(row);
             var n2 = int.Parse(learn[3]);
             dp.Children.Add(new TextBlock { Text = "Always categorise \"" + learn[2] + "\" as " + d.CatName(learn[1]) + "?" + (n2 > 0 ? " (" + n2 + " other transaction" + (n2 == 1 ? "" : "s") + " from it would follow; ones you set by hand stay.)" : ""), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-            return new Border { Background = Ui.R("LilacBg"), BorderBrush = Ui.R("Lilac"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp };
+            return new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp };
         }
         FrameworkElement TxnEditor()
         {

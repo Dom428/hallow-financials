@@ -17,7 +17,8 @@ namespace HallowFinancials
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
         public static Brush R(string key) { return (Brush)Application.Current.FindResource(key); }
         public static Style S(string key) { return (Style)Application.Current.FindResource(key); }
-        public static FontFamily Mono { get { return (FontFamily)Application.Current.FindResource("MonoFont"); } }
+        public static FontFamily Mono { get { return (FontFamily)Application.Current.FindResource("NumFont"); } }      // v1.1: amounts in Segoe UI (even-width figures)
+        public static FontFamily Code { get { return (FontFamily)Application.Current.FindResource("MonoFont"); } }    // the Secret Key
         public static FontFamily Head { get { return (FontFamily)Application.Current.FindResource("HeadFont"); } }
 
         public static void Dress(Window w, string title, double width)
@@ -49,29 +50,31 @@ namespace HallowFinancials
         }
         public static TextBlock Muted(string text, double size = 12, double bottom = 0) { return T(text, size, false, R("Muted"), bottom); }
         public static TextBlock Num(string text, double size = 12, Brush fg = null) { var t = new TextBlock { Text = text, FontSize = size, FontFamily = Mono }; if (fg != null) t.Foreground = fg; return t; }
-        // a heading in the console style: spaced capitals in the head font
+        // a section label (v1.1): small semibold capitals in the muted colour
         public static TextBlock Caps(string text, double size = 11, Brush fg = null)
         {
-            return new TextBlock { Text = Spaced(text.ToUpperInvariant()), FontSize = size, FontFamily = Head, Foreground = fg ?? R("Lilac"), FontWeight = FontWeights.SemiBold };
+            return new TextBlock { Text = text.ToUpperInvariant(), FontSize = Math.Min(size, 11), Foreground = fg ?? R("Muted"), FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         }
         public static string Spaced(string s) { var sb = new System.Text.StringBuilder(); foreach (var c in s) { if (sb.Length > 0) sb.Append('\u200A'); sb.Append(c); } return sb.ToString(); }
         public static Button Btn(string label, Action click, bool accent = false, string tip = null)
         {
-            var b = new Button { Content = label, Style = S(accent ? "Accent" : "Btn"), Margin = new Thickness(0, 0, 8, 0) };
+            var b = new Button { Content = label, Style = S(accent ? "Accent" : label == "Cancel" ? "Ghost" : "Btn"), Margin = new Thickness(0, 0, 8, 0) };   // v1.1: Cancel is a quiet ghost
             if (tip != null) b.ToolTip = tip;
             if (click != null) b.Click += (s, e) => click();
             return b;
         }
+                // a quiet secondary action: no fill or line until the mouse is over it
+        public static Button Ghost(string label, Action click, string tip = null) { var b = Btn(label, click, false, tip); b.Style = S("Ghost"); return b; }
         public static Button Danger(string label, Action click) { var b = Btn(label, click); b.Style = S("Danger"); return b; }
         public static StackPanel Row(params UIElement[] items) { var p = new StackPanel { Orientation = Orientation.Horizontal }; foreach (var i in items) p.Children.Add(i); return p; }
         public static Border Card(UIElement child, double pad = 16)
         {
-            return new Border { Child = child, Background = R("Panel"), BorderBrush = R("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Padding = new Thickness(pad) };
+            return new Border { Child = child, Background = R("Panel"), BorderBrush = R("CardLine"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(pad) };
         }
         // a small coloured label ("Anti-cheat - leave alone", "Game", "Lowered")
         public static Border Pill(string text, string fgKey, string bgKey)
         {
-            return new Border { Background = R(bgKey), BorderBrush = R(fgKey), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(2), Padding = new Thickness(7, 1, 7, 2), VerticalAlignment = VerticalAlignment.Center,
+            return new Border { Background = R(bgKey), CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 2, 8, 3), VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock { Text = text, FontSize = 11, Foreground = R(fgKey), FontWeight = FontWeights.SemiBold } };
         }
         public static FrameworkElement Header(string word, double size = 20)

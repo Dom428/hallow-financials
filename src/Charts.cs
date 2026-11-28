@@ -1,4 +1,4 @@
-﻿// Hallow Financials - charts drawn here in the console style (no chart library): bars, a donut and lines, on a dark well with a faint
+﻿// Hallow Financials - charts drawn here (no chart library): bars, a donut and lines, straight on their card (v1.1: no well or frame) with a faint
 // grid, labelled with their values. Every chart also says what it shows in words (its accessible name, read by screen readers), and
 // the pages list the same numbers as text next to it. Colours are theme keys (Chart1..Chart9), so light and dark both work.
 using System;
@@ -23,7 +23,8 @@ namespace HallowFinancials
         }
         protected void Well(DrawingContext dc, Rect r)
         {
-            dc.DrawRectangle(Ui.R("GraphBg"), new Pen(Ui.R("Line"), 1), new Rect(r.X + 0.5, r.Y + 0.5, Math.Max(0, r.Width - 1), Math.Max(0, r.Height - 1)));
+            // v1.1: calm - the chart sits on its card; only a transparent hit area so the tooltip still works
+            dc.DrawRectangle(Brushes.Transparent, null, r);
         }
         public void Describe(string words) { AutomationProperties.SetName(this, words); ToolTip = words; }
         protected static decimal Nice(decimal max)
@@ -61,8 +62,8 @@ namespace HallowFinancials
                 double y = top + (h - top - bottom) * (double)((max - v) / (decimal)range);
                 var brush = BarColors != null && i < BarColors.Count ? BarColors[i] : i == Highlight ? HighlightBrush : BarBrush;
                 var rect = new Rect(x, Math.Min(y, zero), bw, Math.Max(1, Math.Abs(zero - y)));
-                dc.DrawRoundedRectangle(Ui.R(brush), null, rect, 2, 2);
-                if (n <= 14 && v != 0) { var vt = Text(Money.Short(v, Currency), 9.5, i == Highlight ? "Text" : "TextSoft"); if (vt.Width <= slot + 6) dc.DrawText(vt, new Point(x + bw / 2 - vt.Width / 2, Math.Max(2, rect.Top - vt.Height - 1))); }
+                dc.DrawRoundedRectangle(Ui.R(brush), null, rect, Math.Min(4, bw / 4), Math.Min(4, bw / 4));
+                if (n <= 14 && v != 0) { var vt = Text(Money.Short(v, Currency), 10, i == Highlight ? "Text" : "Muted", i == Highlight); if (vt.Width <= slot + 6) dc.DrawText(vt, new Point(x + bw / 2 - vt.Width / 2, Math.Max(2, rect.Top - vt.Height - 1))); }
                 var lt = Text(i < Labels.Count ? Labels[i] : "", 10, i == Highlight ? "Text" : "Muted", i == Highlight);
                 if (lt.Width <= slot + 4 || i % 2 == 0) dc.DrawText(lt, new Point(x + bw / 2 - lt.Width / 2, h - bottom + 4));
             }
@@ -93,7 +94,7 @@ namespace HallowFinancials
                     ctx.LineTo(P(c, ri, a1), true, false);
                     ctx.ArcTo(P(c, ri, a0), new Size(ri, ri), 0, sweep > Math.PI, SweepDirection.Counterclockwise, true, false);
                 }
-                g.Freeze(); dc.DrawGeometry(Ui.R(Color(i)), new Pen(Ui.R("GraphBg"), 1.5), g);
+                g.Freeze(); dc.DrawGeometry(Ui.R(Color(i)), new Pen(Ui.R("Panel"), 2), g);
                 a0 = a1;
             }
             var t = Text(Center, 15, "Text", true); dc.DrawText(t, new Point(c.X - t.Width / 2, c.Y - t.Height / 2 - 6));
@@ -123,7 +124,7 @@ namespace HallowFinancials
             for (int i = 0; i <= rows; i++)
             {
                 var v = lo + step * i; double y = Math.Round(Y(v)) + 0.5;
-                dc.DrawLine(v == 0 ? new Pen(Ui.R("Muted"), 1) : grid, new Point(left, y), new Point(w - right, y));
+                dc.DrawLine(v == 0 ? new Pen(Ui.R("Line"), 1) : grid, new Point(left, y), new Point(w - right, y));
                 var t = Text(Money.Short(v, Currency), 10, "Muted"); dc.DrawText(t, new Point(left - 6 - t.Width, y - t.Height / 2));
             }
             if (EstimateFrom >= 0 && EstimateFrom < n)

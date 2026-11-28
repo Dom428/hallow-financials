@@ -72,14 +72,14 @@ namespace HallowFinancials
 
         // ---- the light palette (same keys as Theme.xaml; #F07820 / its alpha forms are swapped for the darkened accent later)
         public static readonly Dictionary<string, string> Light = new Dictionary<string, string> {
-            { "Bg", "#F6F4FA" }, { "Side", "#EFECF5" }, { "Panel", "#FFFFFF" }, { "PanelHi", "#EEEAF5" }, { "Well", "#FFFFFF" },
+            { "Bg", "#F4F2F8" }, { "Side", "#EFECF5" }, { "Panel", "#FFFFFF" }, { "PanelHi", "#EEEAF5" }, { "Well", "#FFFFFF" },
             { "Line", "#DAD3E6" }, { "LineDim", "#E9E5F0" }, { "BtnBg", "#FFFFFF" }, { "BtnLine", "#C8BFD8" },
             { "Text", "#1E1A26" }, { "TextSoft", "#3A3446" }, { "Muted", "#6B6478" }, { "Faint", "#9C95A8" },
             { "AccentGlow", "#26F07820" }, { "Lilac", "#6E50B5" }, { "LilacDim", "#B5A3DD" },
             { "Green", "#1B7A44" }, { "Amber", "#8F5B00" }, { "Red", "#C2333F" },
             { "RedBg", "#1AC2333F" }, { "AmberBg", "#1FA66A00" }, { "GreenBg", "#1A1E8E4F" }, { "LilacBg", "#1A7A5CC0" },
             { "RowSel", "#2EF07820" }, { "RowHover", "#147A5CC0" }, { "RowChild", "#081E1A26" },
-            { "GraphBg", "#FBFAFD" }, { "GraphGrid", "#E9E5F0" },
+            { "GraphBg", "#FBFAFD" }, { "GraphGrid", "#EEEBF3" }, { "CardLine", "#E4DFEC" },
             { "Chart2", "#7A5CC0" }, { "Chart3", "#1E8E4F" }, { "Chart4", "#1F6FB4" }, { "Chart5", "#A66A00" }, { "Chart6", "#C2333F" },
             { "Chart7", "#0F7F78" }, { "Chart8", "#A2489A" }, { "Chart9", "#6B6478" }, { "ChartFill", "#26F07820" }, { "ChartFill2", "#267A5CC0" },
             { "Estimate", "#6E50B5" }, { "EstimateFill", "#1A7A5CC0" },
@@ -160,7 +160,7 @@ namespace HallowFinancials
             list.Add(new object[] { "accent text (HALLOW, sort arrow) on Panel", A, panel, 4.5 });
             list.Add(new object[] { "accent text on Bg", A, bg, 4.5 });
             list.Add(new object[] { "accent text on Side", A, side, 4.5 });
-            list.Add(new object[] { "Accent button text on its tint", L("Text"), Over("#24" + A.Substring(1), Over("#47" + A.Substring(1), panel)), 4.5 });
+            list.Add(new object[] { "a chip that is on (page colour on the text colour)", bg, L("Text"), 4.5 });
             list.Add(new object[] { "text on the selected row", L("Text"), Over(L("RowSel"), panel), 4.5 });
             foreach (var p in new[] { new[] { "Green", "GreenBg" }, new[] { "Amber", "AmberBg" }, new[] { "Red", "RedBg" }, new[] { "Lilac", "LilacBg" } })
                 list.Add(new object[] { p[0] + " pill text on " + p[1], L(p[0]), Over(L(p[1]), panel), 4.5 });

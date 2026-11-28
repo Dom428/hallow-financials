@@ -1,10 +1,11 @@
-﻿// Hallow Financials main window: the lock screen while locked (create the vault, unlock, the Emergency Kit), otherwise the page list
-// on the left and the open page. Any click or key counts as "in use" for auto-lock. The pages are in Pages*.cs.
+﻿// Hallow Financials main window: the lock screen while locked (create the vault, unlock, the Emergency Kit), otherwise (v1.1) page
+// tabs along the top, the open page under them and a slim status bar. Any click or key counts as "in use" for auto-lock. The pages are in Pages*.cs.
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -45,48 +46,88 @@ namespace HallowFinancials
             PreviewMouseDown += (s, e) => c.Used(); PreviewKeyDown += (s, e) => c.Used();
         }
         bool wasLocked;
+        // v1.1: the pages that sit in the "More" menu rather than in the tab row (Settings has its own button)
+        static readonly string[] MorePages = { "import", "gamer", "rules" };
+        TabRow tabs; ToggleButton moreBtn, settingsBtn;
         public void Rebuild()
         {
             Ui.Restyle(this); wasLocked = c.Locked;
             if (c.Locked && kit == null) { Content = LockScreen(); return; }
             if (kit != null) { Content = KitScreen(); return; }
-            var root = new Grid();
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(232) });
-            root.ColumnDefinitions.Add(new ColumnDefinition());
-            var side = new DockPanel { Background = Ui.R("Side"), LastChildFill = false };
-            var head = new StackPanel { Margin = new Thickness(16, 18, 16, 14) };
-            head.Children.Add(Ui.Header("FINANCIALS", 15));
-            head.Children.Add(Ui.Muted("Private, on this PC", 11.5, 0));
-            DockPanel.SetDock(head, Dock.Top); side.Children.Add(head);
+            var root = new DockPanel();
+            // the top bar: the name, the page tabs, then the update button (only when there is one), Lock, More and Settings
+            var top = new Grid();
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var logo = Ui.Header("FINANCIALS", 15); logo.Margin = new Thickness(20, 0, 18, 0); logo.VerticalAlignment = VerticalAlignment.Center;
+            top.Children.Add(logo);
+            tabs = new TabRow(); tabs.Folded += () => MarkMore(); Grid.SetColumn(tabs, 1); top.Children.Add(tabs);
             nav.Clear();
             foreach (var p in Pages)
             {
-                var id = p[0];
-                var b = new Button { Style = Ui.S("Nav"), Content = Icons.WithText(p[2], p[1], 14, Ui.R("Text")), Margin = new Thickness(8, 0, 8, 0) };
+                var id = p[0]; if (id == "settings" || MorePages.Contains(id)) continue;
+                var b = new Button { Style = Ui.S("Tab"), Content = p[0] == "forecast" ? "Forecast" : p[1], ToolTip = p[1] };
                 b.Click += (s, e) => Show(id);
-                DockPanel.SetDock(b, Dock.Top); side.Children.Add(b); nav[id] = b;
+                tabs.Children.Add(b); nav[id] = b;
             }
-            var foot = new StackPanel { Margin = new Thickness(16, 0, 16, 14) };
-            updateBtn = Ui.Btn("Update", () => c.InstallUpdate(), true); updateBtn.Visibility = c.PendingUpdate == null ? Visibility.Collapsed : Visibility.Visible; updateBtn.HorizontalAlignment = HorizontalAlignment.Left; updateBtn.Margin = new Thickness(0, 0, 0, 10);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 14, 0) };
+            updateBtn = Ui.Btn("Update", () => c.InstallUpdate(), true); updateBtn.Visibility = c.PendingUpdate == null ? Visibility.Collapsed : Visibility.Visible;
             if (c.PendingUpdate != null) updateBtn.Content = "Update to v" + c.PendingUpdate.Version.ToString(2);
-            foot.Children.Add(updateBtn);
-            var lk = Ui.Btn("Lock now", () => c.Lock("button")); lk.HorizontalAlignment = HorizontalAlignment.Left; lk.Margin = new Thickness(0, 0, 0, 10); foot.Children.Add(lk);
-            foot.Children.Add(Ui.Muted("v" + Program.Version + " \u00B7 encrypted \u00B7 nothing leaves this PC", 11, 0));
-            DockPanel.SetDock(foot, Dock.Bottom); side.Children.Add(foot);
-            root.Children.Add(side);
-            root.Children.Add(new Border { Width = 1, Background = Ui.R("Line"), HorizontalAlignment = HorizontalAlignment.Right });
-            var right = new DockPanel(); Grid.SetColumn(right, 1);
-            var bar = new DockPanel { Background = Ui.R("Side"), Height = 28 };
-            var lockInfo = new TextBlock { FontFamily = Ui.Mono, FontSize = 11, Foreground = Ui.R("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), Text = "UNLOCKED \u00B7 auto-lock " + c.S.AutoLockMinutes + " min" };
-            DockPanel.SetDock(lockInfo, Dock.Right); bar.Children.Add(lockInfo);
-            sayText = new TextBlock { FontSize = 12, Foreground = Ui.R("TextSoft"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            right.Children.Add(updateBtn);
+            var lk = Ui.Ghost("Lock now", () => c.Lock("button"), "Lock now (Hallow Financials also locks itself after " + c.S.AutoLockMinutes + " minutes)"); lk.Tag = "icon"; lk.Margin = new Thickness(0, 0, 2, 0); lk.Padding = new Thickness(9, 8, 9, 8);
+            right.Children.Add(lk);
+            moreBtn = new ToggleButton { Style = Ui.S("Ghost"), Content = new TextBlock { Text = "⋯", FontSize = 17, Margin = new Thickness(0, -4, 0, 0) }, ToolTip = "More: Import, Gamer view, Categories & rules", Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(0, 0, 2, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(moreBtn, "More");
+            moreBtn.Click += (s, e) => { MarkMore(); MoreMenu().IsOpen = true; };
+            right.Children.Add(moreBtn);
+            settingsBtn = new ToggleButton { Style = Ui.S("Ghost"), Content = "Settings", Tag = "icon", ToolTip = "Settings", Padding = new Thickness(9, 8, 9, 8) };
+            System.Windows.Automation.AutomationProperties.SetName(settingsBtn, "Settings");
+            settingsBtn.Click += (s, e) => Show("settings");
+            right.Children.Add(settingsBtn);
+            Grid.SetColumn(right, 2); top.Children.Add(right);
+            var topWrap = new Border { Background = Ui.R("Bg"), BorderBrush = Ui.R("LineDim"), BorderThickness = new Thickness(0, 0, 0, 1), Child = top };
+            DockPanel.SetDock(topWrap, Dock.Top); root.Children.Add(topWrap);
+            // the slim status bar: messages on the left, the lock state and version on the right
+            var bar = new DockPanel { Height = 28 };
+            var lockInfo = new TextBlock { FontSize = 11.5, Foreground = Ui.R("Muted"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0),
+                Text = "Unlocked · auto-lock " + c.S.AutoLockMinutes + " min · v" + Program.Version + " · encrypted, nothing leaves this PC" };
+            var lockDot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = Ui.R("Green"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) };
+            var lockRow = new StackPanel { Orientation = Orientation.Horizontal }; lockRow.Children.Add(lockDot); lockRow.Children.Add(lockInfo);
+            DockPanel.SetDock(lockRow, Dock.Right); bar.Children.Add(lockRow);
+            sayText = new TextBlock { FontSize = 12, Foreground = Ui.R("TextSoft"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             bar.Children.Add(sayText);
-            var barWrap = new Border { BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Child = bar };
-            DockPanel.SetDock(barWrap, Dock.Bottom); right.Children.Add(barWrap);
-            content = new Border(); right.Children.Add(content);
-            root.Children.Add(right);
+            var barWrap = new Border { Background = Ui.R("Side"), BorderBrush = Ui.R("LineDim"), BorderThickness = new Thickness(0, 1, 0, 0), Child = bar };
+            DockPanel.SetDock(barWrap, Dock.Bottom); root.Children.Add(barWrap);
+            content = new Border(); root.Children.Add(content);
             Content = root;
             Show(page);
+        }
+        // the More menu: the tabs that don't fit the window, then the rarer pages and Lock now
+        ContextMenu MoreMenu()
+        {
+            var m = new ContextMenu { PlacementTarget = moreBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            Func<string, string, string, MenuItem> item = (id, label, icon) =>
+            {
+                var mi = new MenuItem { Header = label, Icon = Icons.Make(icon, 13, Ui.R("Muted")), FontWeight = id == page ? FontWeights.SemiBold : FontWeights.Normal };
+                mi.Click += (s, e) => Show(id); return mi;
+            };
+            var folded = tabs == null ? new List<UIElement>() : tabs.Hidden;
+            foreach (var p in Pages) if (nav.ContainsKey(p[0]) && folded.Contains(nav[p[0]])) m.Items.Add(item(p[0], p[1], p[2]));
+            if (m.Items.Count > 0) m.Items.Add(new Separator());
+            foreach (var p in Pages) if (MorePages.Contains(p[0])) m.Items.Add(item(p[0], p[1], p[2]));
+            m.Items.Add(new Separator());
+            var lk = new MenuItem { Header = "Lock now", Icon = Icons.Make("lock", 13, Ui.R("Muted")) }; lk.Click += (s, e) => c.Lock("button"); m.Items.Add(lk);
+            m.Closed += (s, e) => MarkMore();
+            return m;
+        }
+        // the More button looks "on" while the open page lives in it (a rarer page, or a tab folded away in a narrow window)
+        void MarkMore()
+        {
+            if (moreBtn == null) return;
+            Button tab; bool folded = nav.TryGetValue(page, out tab) && tabs != null && tabs.Hidden.Contains(tab);
+            moreBtn.IsChecked = MorePages.Contains(page) || folded;
+            if (settingsBtn != null) settingsBtn.IsChecked = page == "settings";
         }
         public void ShowUpdate(string label) { if (updateBtn == null) return; updateBtn.Content = label; updateBtn.Visibility = Visibility.Visible; }
         public void Say(string text)
@@ -101,6 +142,7 @@ namespace HallowFinancials
             id = PageId(id) ?? "overview"; page = id;
             if (c.Locked || content == null) return;
             foreach (var kv in nav) kv.Value.Tag = kv.Key == id ? "on" : null;
+            MarkMore();
             BuildPage();
         }
         public void Refresh()
@@ -138,7 +180,7 @@ namespace HallowFinancials
         FrameworkElement LockScreen()
         {
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
-            var left = new Border { Background = Ui.R("Side"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 0, 1, 0) };
+            var left = new Border { Background = Ui.R("Side") };
             var lp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(48, 0, 40, 0) };
             lp.Children.Add(Ui.Header("FINANCIALS", 26));
             lp.Children.Add(Ui.T("Private personal finance on your PC", 15, false, Ui.R("TextSoft"), 22));
@@ -208,7 +250,7 @@ namespace HallowFinancials
             sp.Children.Add(Ui.Header("FINANCIALS", 20)); sp.Children.Add(new Border { Height = 18 });
             sp.Children.Add(Ui.T("Your Emergency Kit", 20, true, null, 6));
             sp.Children.Add(Ui.Muted("This is your Secret Key. Together with your master password it opens your vault - on this PC it's remembered for you, but you need it to open a backup or move to a new PC. Write it down or print it and keep it somewhere safe. It's shown here once (Settings can show it again while unlocked).", 12.5, 14));
-            var key = new TextBox { Text = kit, IsReadOnly = true, Style = Ui.S("Field"), FontSize = 18, HorizontalContentAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12) };
+            var key = new TextBox { Text = kit, IsReadOnly = true, Style = Ui.S("Field"), FontFamily = Ui.Code, FontSize = 18, HorizontalContentAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12) };
             sp.Children.Add(key);
             sp.Children.Add(W.Note("Hallow Financials can't recover a forgotten master password or a lost Secret Key - nobody can. That's what keeps your data private."));
             var row = new WrapPanel();
@@ -216,6 +258,33 @@ namespace HallowFinancials
             row.Children.Add(Ui.Btn("I've saved it - continue", () => { kit = null; page = "accounts"; Rebuild(); }, true));
             sp.Children.Add(row);
             return sp;
+        }
+    }
+
+    // v1.1: the tab row - lays its tabs out left to right and folds the ones that don't fit into the More menu (narrow windows)
+    public class TabRow : Panel
+    {
+        public readonly List<UIElement> Hidden = new List<UIElement>();
+        public event Action Folded;
+        protected override Size MeasureOverride(Size avail)
+        {
+            double w = 0, h = 0;
+            foreach (UIElement ch in InternalChildren) { ch.Measure(new Size(double.PositiveInfinity, avail.Height)); w += ch.DesiredSize.Width; h = Math.Max(h, ch.DesiredSize.Height); }
+            return new Size(double.IsInfinity(avail.Width) ? w : Math.Min(w, avail.Width), h);
+        }
+        protected override Size ArrangeOverride(Size final)
+        {
+            double x = 0; var hidden = new List<UIElement>(); bool full = false;
+            foreach (UIElement ch in InternalChildren)
+            {
+                var cw = ch.DesiredSize.Width;
+                if (!full && x + cw <= final.Width + 0.5) { ch.Arrange(new Rect(x, 0, cw, final.Height)); x += cw; }
+                else { full = true; ch.Arrange(new Rect(0, 0, 0, 0)); hidden.Add(ch); }
+            }
+            bool changed = hidden.Count != Hidden.Count || hidden.Where((e, i) => Hidden[i] != e).Any();
+            Hidden.Clear(); Hidden.AddRange(hidden);
+            if (changed && Folded != null) Folded();
+            return final;
         }
     }
 }

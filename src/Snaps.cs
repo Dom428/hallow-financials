@@ -24,6 +24,8 @@ namespace HallowFinancials
             c.V = Vault.Pretend(FakeHousehold.Make(today));
             w.SnapKit("HF-EXAMPL-E2KEY3-NOTRE4-AL5678-ABCD9Z"); Snap.Save(w, F("emergency-kit"), 1300, 820); w.SnapKit(null);
             foreach (var p in MainWindow.Pages) { w.Show(p[0]); Snap.Save(w, F(p[0]), 1300, 860); }
+            // the smallest window (1040 px): tabs that don't fit fold into the More menu
+            foreach (var n in new[] { "overview", "transactions", "budgets" }) { w.Show(n); Snap.Save(w, F(n + "-narrow"), 1040, 700); }
             // a CSV being mapped, and an OFX file with two statements
             w.Show("import"); w.LoadImport("example-bank-checking.csv", SampleCsv(today)); Snap.Save(w, F("import-csv"), 1300, 900);
             w.LoadImport("example-card.ofx", SampleOfx(today)); Snap.Save(w, F("import-ofx"), 1300, 860); w.SnapClear();

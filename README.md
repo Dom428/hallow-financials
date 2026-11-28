@@ -7,6 +7,10 @@ Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts
 website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
 never pays anything and never tells you what to buy or sell. Light and dark mode.
 
+**New in 1.1:** a cleaner, calmer look matching Hallow Hub - page tabs along the top (Import, Gamer view and Categories & rules in
+the ⋯ More menu, Settings behind the gear), calm number tiles, charts with fainter grids, lists without lines that light up under the
+mouse, quiet buttons and slim scroll bars, in light and dark.
+
 ![Overview: net worth, spending this month by category, spending per month, bills and budgets (made-up household)](docs/overview.png)
 
 ## What it does
@@ -86,7 +90,7 @@ Updates come from GitHub releases after you click Update; the download is checke
 - Pipe `HallowFamily.Financials.<user>` (this Windows user only): `ping`, `status`, `open [overview|accounts|transactions|import|
   insights|budgets|subscriptions|bills|networth|forecast|gamer|rules|settings]`, `menu`, `invoke <id>`, `lock`, `quit`.
   `HallowFinancials.exe --cmd "<line>"` sends a line and prints the reply.
-- `status` / `status.json`: `{ "app":"Financials","version":"1.0","running":true,"vault":true,"locked":true,"lastImport":"2026-11-19",
+- `status` / `status.json`: `{ "app":"Financials","version":"1.1","running":true,"vault":true,"locked":true,"lastImport":"2026-11-19",
   "billsDueSoon":2,"reminders":true,"autoLockMinutes":5,"hello":false,"look":"dark","startsWithWindows":false,"lastCrash":null }` -
   **never amounts, merchants, account or bill names**.
 - Hallow Hub hosts its tray icon ("one Hallow icon") and shows its bill reminders. The accent colour and light / dark follow

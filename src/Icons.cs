@@ -19,7 +19,7 @@ namespace HallowFinancials
         // exact label -> icon
         static readonly Dictionary<string, string> Labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
             { "Cancel", "xmark" }, { "Check for updates", "arrows-rotate" }, { "Open data folder", "folder-open" }, { "Show details", "eye" }, { "Open folder", "folder-open" }, { "OK", "check" },
-            { "Set", "check" }, { "Save", "floppy-disk" }, { "Update", "download" }, { "Unlock", "lock-open" }, { "Lock now", "lock" }, { "Windows Hello", "fingerprint" }, { "Create vault", "key" },
+            { "Set", "check" }, { "Save", "floppy-disk" }, { "Update", "download" }, { "Unlock", "lock-open" }, { "Lock now", "lock" }, { "Settings", "gear" }, { "Windows Hello", "fingerprint" }, { "Create vault", "key" },
             { "Add account", "plus" }, { "Add bill", "plus" }, { "Add budget", "plus" }, { "Add rule", "plus" }, { "Add", "plus" }, { "Add an account", "plus" }, { "Add cash / manual", "plus" },
             { "Delete", "trash-can" }, { "Edit", "pen" }, { "Import", "file-import" }, { "Import a statement", "file-import" }, { "Choose a file...", "folder-open" }, { "Undo", "rotate-left" },
             { "Copy", "copy" }, { "I've saved it - continue", "check" }, { "Always", "check" }, { "Just this one", "xmark" }, { "Run rules again", "arrows-rotate" },

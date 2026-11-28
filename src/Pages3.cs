@@ -132,7 +132,7 @@ namespace HallowFinancials
             row.Children.Add(Ui.Btn("Cancel", () => { editBudget = null; newBudget = false; BuildPage(); }));
             if (!isNew) row.Children.Add(Ui.Danger("Delete", () => { d.Budgets.Remove(b); editBudget = null; Save("Budget removed."); }));
             box.Children.Add(row);
-            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.BorderBrush = Ui.R("AccentBrush"); return card;
+            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.Background = Ui.R("PanelHi"); return card;
         }
 
         // ================= Subscriptions
@@ -235,7 +235,7 @@ namespace HallowFinancials
             row.Children.Add(Ui.Btn("Cancel", () => { editBill = null; newBill = false; BuildPage(); }));
             if (!isNew) row.Children.Add(Ui.Danger("Delete", () => { if (!Dialogs.Confirm(this, "Delete " + b.Name + "?", "Its reminders stop. Your transactions aren't touched.", "Delete", true)) return; d.Bills.Remove(b); editBill = null; Save("Deleted."); }));
             box.Children.Add(row);
-            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.BorderBrush = Ui.R("AccentBrush"); return card;
+            var card = Ui.Card(box, 16); card.Margin = new Thickness(0, 0, 0, 14); card.Background = Ui.R("PanelHi"); return card;
         }
     }
 }
