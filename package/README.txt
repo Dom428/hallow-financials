@@ -8,6 +8,9 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.1.1
+- Cleaner wording: Hallow's own names on everyday screens; the parts that power it are listed under Settings > About
+
 WHAT'S NEW IN 1.1
 - A cleaner, calmer look matching Hallow Hub: page tabs along the top (Import, Gamer view and
   Categories & rules in the ... More menu, Settings behind the gear), calm number tiles, charts

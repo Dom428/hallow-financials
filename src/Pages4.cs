@@ -269,6 +269,18 @@ namespace HallowFinancials
             h.Children.Add(Ui.Muted("Hallow Hub and other Hallow apps can only see whether Hallow Financials is locked, the date of the last import and how many bills are due soon - never amounts, merchants or names.", 11.5, 8));
             var hr = new WrapPanel(); hr.Children.Add(Ui.Btn("Check for updates", () => c.CheckForUpdate(true))); hr.Children.Add(Ui.Btn("Open data folder", () => { if (!Snap.On) try { System.Diagnostics.Process.Start("explorer.exe", "\"" + FinSettings.Dir + "\""); } catch { } }));
             h.Children.Add(hr);
+            // about: the one place that names what powers Hallow Financials (everyday screens use Hallow's own words)
+            var ab = Card("About");
+            ab.Children.Add(Ui.T("Hallow Financials " + Program.Version, 13, true, null, 4));
+            ab.Children.Add(Ui.Muted("What powers it:", 12, 4));
+            foreach (var l in new[] {
+                "- SimpleFIN Bridge (simplefin.org, a paid service you sign up for yourself): the optional read-only bank connection, only if you set it up",
+                "- Windows' own cryptography (CNG: AES-256-GCM) with Argon2id written into the app (RFC 9106): the encrypted vault",
+                "- Windows Hello and Windows data protection: the optional quick unlock",
+                "- GitHub Releases: where the update check and updates come from",
+                "- Font Awesome Free icons (CC BY 4.0)" })
+                ab.Children.Add(Ui.Muted(l, 11.5, 2));
+            ab.Children.Add(Ui.Muted("The icon licence is in the install folder.", 11.5, 0));
             sp.Children.Add(Ui.Muted("Hallow Financials shows your own numbers and trends. It never moves money, never pays bills, never asks for bank passwords and never recommends buying or selling anything - it isn't financial advice.", 11.5, 0));
             return Wrap(sp);
         }

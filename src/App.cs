@@ -20,14 +20,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Hallow Financials")]
 [assembly: AssemblyProduct("Hallow Financials")]
 [assembly: AssemblyDescription("Private personal finance on your PC")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace HallowFinancials
 {
     public static class Program
     {
-        public const string Version = "1.1";
+        public const string Version = "1.1.1";
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
 
         [STAThread]
@@ -232,21 +232,21 @@ namespace HallowFinancials
             Run(() => SimpleFin.Claim(token), (url, err) =>
             {
                 if (err != null) { done(err); return; }
-                if (V == null) { done("The vault locked before SimpleFIN answered - set it up again."); return; }
+                if (V == null) { done("The vault locked before the bank connection answered - set it up again."); return; }
                 D.SimpleFin = new SimpleFinState { AccessUrl = url }; Crash.Secrets = SimpleFin.Secrets(url);
                 Log("simplefin set up"); var e = Save(); done(e);
             }, "Claiming the SimpleFIN token...");
         }
         public void SyncSimpleFin(Action<string, string> done)
         {
-            if (V == null || D.SimpleFin == null || string.IsNullOrEmpty(D.SimpleFin.AccessUrl)) { done(null, "SimpleFIN isn't set up."); return; }
+            if (V == null || D.SimpleFin == null || string.IsNullOrEmpty(D.SimpleFin.AccessUrl)) { done(null, "Your bank connection isn't set up (Import page)."); return; }
             var url = D.SimpleFin.AccessUrl; var since = SimpleFin.Since(D);
             Run(() => SimpleFin.Fetch(url, since), (r, err) =>
             {
                 if (V == null) { done(null, "The vault locked during the sync."); return; }
                 if (err != null) { D.SimpleFin.LastError = err; Save(); done(null, err); return; }
                 var msg = SimpleFin.Apply(D, r); Log("simplefin sync"); var e = Save(); done(msg, e);
-            }, "Syncing with SimpleFIN...");
+            }, "Syncing with your bank...");
         }
         public void ForgetSimpleFin() { if (D == null) return; D.SimpleFin = null; Crash.Secrets = new string[0]; Save(); }
 
@@ -358,14 +358,14 @@ namespace HallowFinancials
         GhRelease pending; public GhRelease PendingUpdate { get { return pending; } }
         public void CheckForUpdate(bool manual)
         {
-            if (manual) Say("Checking GitHub for a newer Hallow Financials...");
+            if (manual) Say("Checking for a newer Hallow Financials...");
             new Thread(() =>
             {
                 var r = Updater.Latest();
                 ui.BeginInvoke(new Action(() =>
                 {
                     S.LastUpdateCheck = DateTime.Now.ToString("o"); S.Save();
-                    if (r == null) { if (manual) Say("Couldn't reach GitHub - try again later."); return; }
+                    if (r == null) { if (manual) Say("Couldn't reach the update server - try again later."); return; }
                     if (!Updater.IsNewer(r)) { if (manual) Say("You have the newest version (v" + Program.Version + ")."); return; }
                     pending = r; if (main != null) main.ShowUpdate("Update to v" + r.Version.ToString(2));
                     Say("Hallow Financials v" + r.Version.ToString(2) + " is out - click Update at the bottom left.");
@@ -375,7 +375,7 @@ namespace HallowFinancials
         public void InstallUpdate()
         {
             if (pending == null) return;
-            if (!Dialogs.Confirm(main, "Install Hallow Financials v" + pending.Version.ToString(2) + "?", "It downloads from GitHub, checks the file and puts the new version in place. Your vault and settings stay where they are.", "Update", false)) return;
+            if (!Dialogs.Confirm(main, "Install Hallow Financials v" + pending.Version.ToString(2) + "?", "It downloads the new version, checks the file and puts the new version in place. Your vault and settings stay where they are.", "Update", false)) return;
             var r = pending; Say("Updating..."); Lock("update");
             new Thread(() => { var err = Updater.Install(r); ui.BeginInvoke(new Action(() => Say(err ?? "Installing the update..."))); }) { IsBackground = true }.Start();
         }

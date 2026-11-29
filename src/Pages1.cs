@@ -81,7 +81,7 @@ namespace HallowFinancials
         FrameworkElement AccountsPage()
         {
             var d = c.D; var sp = new StackPanel();
-            sp.Children.Add(W.PageHead("Accounts", "Balances come from the starting balance you typed, the transactions since, and any balance a statement or SimpleFIN gave.", Ui.Btn("Add account", () => { newAccount = true; editAccount = null; BuildPage(); }, true)));
+            sp.Children.Add(W.PageHead("Accounts", "Balances come from the starting balance you typed, the transactions since, and any balance a statement or your bank connection gave.", Ui.Btn("Add account", () => { newAccount = true; editAccount = null; BuildPage(); }, true)));
             if (newAccount || editAccount != null) sp.Children.Add(AccountEditor());
             var rows = new List<UIElement[]>(); var list = d.Accounts.OrderBy(a => a.Closed).ThenBy(a => Array.IndexOf(AccountTypes.All, a.Type)).ThenBy(a => a.Name).ToList();
             foreach (var a in list)
@@ -90,7 +90,7 @@ namespace HallowFinancials
                 var name = new StackPanel(); var top = new StackPanel { Orientation = Orientation.Horizontal };
                 var ic = Icons.Make(AccountTypes.Icon(a.Type), 13, Ui.R("Lilac")); ic.Margin = new Thickness(0, 0, 8, 0); top.Children.Add(ic);
                 top.Children.Add(new TextBlock { Text = a.Name, FontWeight = FontWeights.SemiBold }); name.Children.Add(top);
-                var sub = (a.Bank.Length > 0 ? a.Bank : "") + (a.Mask.Length > 0 ? (a.Bank.Length > 0 ? " \u00B7 " : "") + "\u2022\u2022" + a.Mask : "") + (a.SimpleFinId != null ? " \u00B7 SimpleFIN" : "") + (a.Closed ? " \u00B7 closed" : "");
+                var sub = (a.Bank.Length > 0 ? a.Bank : "") + (a.Mask.Length > 0 ? (a.Bank.Length > 0 ? " \u00B7 " : "") + "\u2022\u2022" + a.Mask : "") + (a.SimpleFinId != null ? " \u00B7 bank connection" : "") + (a.Closed ? " \u00B7 closed" : "");
                 if (sub.Length > 0) name.Children.Add(Ui.Muted(sub, 11));
                 rows.Add(new UIElement[] { name, W.Cell(AccountTypes.Label(a.Type), "TextSoft"), W.Cell(a.Currency, "Muted", true), W.Cell(last.Length > 0 ? Dates.Nice(last) : "-", "Muted"), W.MoneyText(bal, a.Currency, 13, false) });
             }

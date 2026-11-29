@@ -24,7 +24,7 @@ namespace HallowFinancials
             { "Delete", "trash-can" }, { "Edit", "pen" }, { "Import", "file-import" }, { "Import a statement", "file-import" }, { "Choose a file...", "folder-open" }, { "Undo", "rotate-left" },
             { "Copy", "copy" }, { "I've saved it - continue", "check" }, { "Always", "check" }, { "Just this one", "xmark" }, { "Run rules again", "arrows-rotate" },
             { "Mark cancelled", "ban" }, { "Hide", "eye-slash" }, { "Not cancelled", "rotate-left" }, { "Make a bill", "calendar-days" }, { "Not a subscription", "eye-slash" }, { "Show them again", "eye" },
-            { "Set up", "link" }, { "Sync now", "cloud-arrow-down" }, { "Forget SimpleFIN", "link-slash" }, { "Export transactions (CSV)...", "file-export" }, { "Save encrypted backup...", "lock" },
+            { "Set up", "link" }, { "Sync now", "cloud-arrow-down" }, { "Forget bank connection", "link-slash" }, { "Export transactions (CSV)...", "file-export" }, { "Save encrypted backup...", "lock" },
             { "Restore from backup...", "rotate-left" }, { "Change master password", "key" }, { "Show Secret Key (Emergency Kit)", "eye" }, { "Hide Secret Key", "eye-slash" }, { "Restore", "rotate-left" },
         };
         static readonly string[][] Prefixes = { new[] { "Update to", "download" }, new[] { "Import ", "file-import" } };

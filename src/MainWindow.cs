@@ -186,7 +186,7 @@ namespace HallowFinancials
             lp.Children.Add(Ui.T("Private personal finance on your PC", 15, false, Ui.R("TextSoft"), 22));
             foreach (var line in new[] {
                 new[] { "lock", "Everything is in one encrypted vault on this PC: your master password plus a Secret Key, Argon2id and AES-256-GCM." },
-                new[] { "file-import", "Import CSV, OFX or QFX statements from your bank - no bank passwords, ever. SimpleFIN sync is optional and off until you set it up." },
+                new[] { "file-import", "Import CSV, OFX or QFX statements from your bank - no bank passwords, ever. Syncing through a bank connection is optional and off until you set it up." },
                 new[] { "chart-pie", "Spending by category, budgets, subscriptions, bills, net worth, a cash-flow estimate and a Gamer view." },
                 new[] { "ban", "It never moves money, never pays anything and never tells you what to buy or sell." } })
             {

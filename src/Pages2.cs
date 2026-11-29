@@ -39,7 +39,7 @@ namespace HallowFinancials
                     var n = Importer.Undo(d, rr.Id); Save("Removed " + n + " transactions.");
                 }); undo.Padding = new Thickness(8, 2, 8, 2);
                 if (!d.Txns.Any(t => t.ImportId == r.Id)) undo.IsEnabled = false;
-                rows.Add(new UIElement[] { W.Cell(when, "Muted", true), W.Cell(r.Kind.ToUpperInvariant(), "TextSoft", true), W.Cell(a == null ? "-" : a.Name), W.Cell(r.Added + " added, " + r.Duplicates + " duplicate" + (r.Duplicates == 1 ? "" : "s") + " skipped", "TextSoft"), undo });
+                rows.Add(new UIElement[] { W.Cell(when, "Muted", true), W.Cell(r.Kind == "simplefin" ? "BANK SYNC" : r.Kind.ToUpperInvariant(), "TextSoft", true), W.Cell(a == null ? "-" : a.Name), W.Cell(r.Added + " added, " + r.Duplicates + " duplicate" + (r.Duplicates == 1 ? "" : "s") + " skipped", "TextSoft"), undo });
             }
             sp.Children.Add(new Border { Height = 6 }); sp.Children.Add(Ui.Caps("Recent imports")); sp.Children.Add(new Border { Height = 8 });
             if (rows.Count == 0) sp.Children.Add(Ui.Muted("Nothing imported yet.", 12));
@@ -200,24 +200,24 @@ namespace HallowFinancials
         FrameworkElement SimpleFinCard()
         {
             var d = c.D; var box = new StackPanel();
-            var head = new DockPanel(); head.Children.Add(Ui.Caps("SimpleFIN Bridge (optional)")); box.Children.Add(head); box.Children.Add(new Border { Height = 6 });
+            var head = new DockPanel(); head.Children.Add(Ui.Caps("Bank connection (optional)")); box.Children.Add(head); box.Children.Add(new Border { Height = 6 });
             var set = d.SimpleFin != null && !string.IsNullOrEmpty(d.SimpleFin.AccessUrl);
             if (!set)
             {
-                box.Children.Add(Ui.Muted("Off. If you use SimpleFIN Bridge (a paid service at simplefin.org that connects to your bank - you sign in to your bank there, never here), paste a setup token to sync your accounts' transactions read-only. Apart from checking GitHub for updates, that sync is the only thing Hallow Financials ever sends over the internet; your access is kept inside the encrypted vault.", 12, 10));
+                box.Children.Add(Ui.Muted("Off. If you use SimpleFIN Bridge (a paid service at simplefin.org that connects to your bank - you sign in to your bank there, never here), paste a setup token to sync your accounts' transactions read-only. Apart from checking for updates, that sync is the only thing Hallow Financials ever sends over the internet; your access is kept inside the encrypted vault.", 12, 10));
                 var tok = Ui.Field("", 460); var row = new WrapPanel(); row.Children.Add(tok); row.Children.Add(new Border { Width = 8 });
-                row.Children.Add(Ui.Btn("Set up", () => { var t = tok.Text; tok.Text = ""; c.SetupSimpleFin(t, e => Say(e ?? "SimpleFIN is set up - click Sync now.")); }, true));
+                row.Children.Add(Ui.Btn("Set up", () => { var t = tok.Text; tok.Text = ""; c.SetupSimpleFin(t, e => Say(e ?? "Your bank connection is set up - click Sync now.")); }, true));
                 box.Children.Add(W.Labeled("Setup token", row, 0));
             }
             else
             {
                 DateTime last; var ls = DateTime.TryParse(d.SimpleFin.LastSync, CultureInfo.InvariantCulture, DateTimeStyles.None, out last) ? last.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture) : "never";
-                box.Children.Add(Ui.T("Connected to " + SimpleFin.Host(d.SimpleFin.AccessUrl) + " \u00B7 last sync: " + ls, 12.5, false, null, 4));
+                var conn = Ui.T("Connected \u00B7 last sync: " + ls, 12.5, false, null, 4); conn.ToolTip = SimpleFin.Host(d.SimpleFin.AccessUrl); box.Children.Add(conn);   // 1.1.1: the host only in the tooltip
                 if (!string.IsNullOrEmpty(d.SimpleFin.LastError)) box.Children.Add(Ui.T(d.SimpleFin.LastError, 12, false, Ui.R("Amber"), 4));
-                box.Children.Add(Ui.Muted("Read-only: SimpleFIN can't move money. Sync fetches the last 90 days the first time, then from a week before the last sync; duplicates are skipped.", 11.5, 10));
+                box.Children.Add(Ui.Muted("Read-only: your bank connection can't move money. Sync fetches the last 90 days the first time, then from a week before the last sync; duplicates are skipped.", 11.5, 10));
                 var row = new WrapPanel();
-                row.Children.Add(Ui.Btn("Sync now", () => c.SyncSimpleFin((msg, e) => Say(e ?? ("SimpleFIN: " + msg))), true));
-                row.Children.Add(Ui.Btn("Forget SimpleFIN", () => { if (Dialogs.Confirm(this, "Forget SimpleFIN?", "The saved access is removed from the vault. Your transactions stay. To stop it on SimpleFIN's side too, revoke the app there.", "Forget", true)) { c.ForgetSimpleFin(); Say("SimpleFIN is off."); } }));
+                row.Children.Add(Ui.Btn("Sync now", () => c.SyncSimpleFin((msg, e) => Say(e ?? ("Bank sync: " + msg))), true));
+                row.Children.Add(Ui.Btn("Forget bank connection", () => { if (Dialogs.Confirm(this, "Forget your bank connection?", "The saved access is removed from the vault. Your transactions stay. To stop it on SimpleFIN Bridge's side too, revoke the app there.", "Forget", true)) { c.ForgetSimpleFin(); Say("Your bank connection is off."); } }));
                 box.Children.Add(row);
             }
             var card = Ui.Card(box, 14); card.Margin = new Thickness(0, 0, 0, 14); return card;

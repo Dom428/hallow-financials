@@ -7,6 +7,8 @@ Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts
 website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
 never pays anything and never tells you what to buy or sell. Light and dark mode.
 
+**New in 1.1.1:** Cleaner wording: Hallow's own names on everyday screens; the parts that power it are listed under Settings > About.
+
 **New in 1.1:** a cleaner, calmer look matching Hallow Hub - page tabs along the top (Import, Gamer view and Categories & rules in
 the ⋯ More menu, Settings behind the gear), calm number tiles, charts with fainter grids, lists without lines that light up under the
 mouse, quiet buttons and slim scroll bars, in light and dark.

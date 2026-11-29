@@ -60,7 +60,7 @@ namespace HallowFinancials
         // GET <access>/accounts?start-date=<unix> -> accounts and their transactions (pending ones skipped)
         public static SfResult Fetch(string accessUrl, DateTime since)
         {
-            Uri a; if (!Uri.TryCreate(accessUrl ?? "", UriKind.Absolute, out a) || string.IsNullOrEmpty(a.UserInfo)) throw new InvalidOperationException("The saved SimpleFIN access isn't valid - set SimpleFIN up again.");
+            Uri a; if (!Uri.TryCreate(accessUrl ?? "", UriKind.Absolute, out a) || string.IsNullOrEmpty(a.UserInfo)) throw new InvalidOperationException("The saved bank connection isn't valid - set it up again on the Import page.");
             CheckScheme(a);
             var info = Uri.UnescapeDataString(a.UserInfo);
             var baseUrl = a.Scheme + "://" + a.Host + (a.IsDefaultPort ? "" : ":" + a.Port) + a.AbsolutePath.TrimEnd('/');
@@ -73,8 +73,8 @@ namespace HallowFinancials
             catch (WebException e)
             {
                 var hr = e.Response as HttpWebResponse;
-                if (hr != null && (hr.StatusCode == HttpStatusCode.Forbidden || hr.StatusCode == HttpStatusCode.Unauthorized)) throw new InvalidOperationException("SimpleFIN refused the saved access (it may have been revoked) - set SimpleFIN up again.");
-                throw new InvalidOperationException("Couldn't reach SimpleFIN (" + e.Status + ").");
+                if (hr != null && (hr.StatusCode == HttpStatusCode.Forbidden || hr.StatusCode == HttpStatusCode.Unauthorized)) throw new InvalidOperationException("Your bank connection refused the saved access (it may have been revoked) - set it up again on the Import page. Details: SimpleFIN " + (int)hr.StatusCode + ".");
+                throw new InvalidOperationException("Couldn't reach your bank connection. Details: SimpleFIN " + e.Status + ".");
             }
             return ParseAccounts(body);
         }
@@ -123,7 +123,7 @@ namespace HallowFinancials
                 var acct = d.Accounts.FirstOrDefault(x => x.SimpleFinId == a.Id);
                 if (acct == null)
                 {
-                    acct = new Account { Name = string.IsNullOrEmpty(a.Name) ? "SimpleFIN account" : a.Name, Bank = a.Org ?? "", SimpleFinId = a.Id, Currency = string.IsNullOrEmpty(a.Currency) ? d.HomeCurrency : a.Currency.ToUpperInvariant(),
+                    acct = new Account { Name = string.IsNullOrEmpty(a.Name) ? "Connected account" : a.Name, Bank = a.Org ?? "", SimpleFinId = a.Id, Currency = string.IsNullOrEmpty(a.Currency) ? d.HomeCurrency : a.Currency.ToUpperInvariant(),
                         Type = a.Balance.HasValue && a.Balance.Value < 0 ? "credit" : "checking", StartDate = a.Rows.Count > 0 ? a.Rows.Min(x => x.Date) : Dates.Str(DateTime.Today) };
                     d.Accounts.Add(acct); newAcc++;
                 }
@@ -133,7 +133,7 @@ namespace HallowFinancials
             }
             if (d.SimpleFin == null) d.SimpleFin = new SimpleFinState();
             d.SimpleFin.LastSync = DateTime.Now.ToString("s"); d.SimpleFin.LastError = r.Errors.Count > 0 ? string.Join(" ", r.Errors.Take(3)) : "";
-            return added + " new transaction" + (added == 1 ? "" : "s") + (dup > 0 ? ", " + dup + " already here" : "") + (newAcc > 0 ? ", " + newAcc + " new account" + (newAcc == 1 ? "" : "s") : "") + (r.Errors.Count > 0 ? ". SimpleFIN says: " + d.SimpleFin.LastError : "");
+            return added + " new transaction" + (added == 1 ? "" : "s") + (dup > 0 ? ", " + dup + " already here" : "") + (newAcc > 0 ? ", " + newAcc + " new account" + (newAcc == 1 ? "" : "s") : "") + (r.Errors.Count > 0 ? ". Your bank connection says: " + d.SimpleFin.LastError : "");
         }
         // where the next sync starts: a week before the last one (catches late postings), or 90 days back the first time
         public static DateTime Since(FinData d)

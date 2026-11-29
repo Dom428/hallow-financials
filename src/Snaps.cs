@@ -36,6 +36,11 @@ namespace HallowFinancials
             w.Show("bills"); w.SnapEdit("bill"); Snap.Save(w, F("bills-edit"), 1300, 860); w.SnapClear();
             w.Show("forecast"); w.SnapForecast(90); Snap.Save(w, F("forecast-90"), 1300, 900); w.SnapForecast(30);
             w.Show("settings"); w.SnapEdit("key"); Snap.Save(w, F("settings-key"), 1300, 1300); w.SnapClear();
+            // 1.1.1: the whole Settings page down to About, and a bank connection that's set up (made-up host, one linked account)
+            w.Show("settings"); Snap.Save(w, F("settings-full"), 1300, 0);
+            var sd = c.D; var a0 = sd.Accounts[0]; sd.SimpleFin = new SimpleFinState { AccessUrl = "https://demo:demo@bridge.example/simplefin", LastSync = today.AddHours(-3).ToString("s") }; a0.SimpleFinId = "ACT-DEMO";
+            w.Show("import"); Snap.Save(w, F("import-bank-connected"), 1300, 0); w.Show("accounts"); Snap.Save(w, F("accounts-bank-connected"), 1300, 860);
+            sd.SimpleFin = null; a0.SimpleFinId = null;
             // an empty vault (first run)
             c.V = Vault.Pretend(FinData.NewDefault()); w.Show("overview"); Snap.Save(w, F("overview-empty"), 1300, 820);
             // the dialogs
