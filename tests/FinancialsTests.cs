@@ -44,6 +44,7 @@ namespace HallowFinancials.Tests
                 Console.WriteLine("--- " + g.Key);
                 try { g.Value(); } catch (Exception e) { Check(g.Key + " ran without an exception", false, e.GetType().Name + ": " + e.Message + " " + e.StackTrace); }
             }
+            Check("1.1.2: update prompts show the full version number (1.4 -> 1.4, 1.4.1 -> 1.4.1, 1.4.0 -> 1.4)", Updater.Ver(new Version(1, 4)) == "1.4" && Updater.Ver(new Version(1, 4, 1)) == "1.4.1" && Updater.Ver(new Version(1, 4, 0)) == "1.4");
             try { Directory.Delete(TestDir, true); } catch { }
             Console.WriteLine((fail == 0 ? "PASSED" : "FAILED") + ": " + pass + " passed, " + fail + " failed");
             return fail == 0 ? 0 : 1;

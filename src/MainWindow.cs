@@ -73,7 +73,7 @@ namespace HallowFinancials
             }
             var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 14, 0) };
             updateBtn = Ui.Btn("Update", () => c.InstallUpdate(), true); updateBtn.Visibility = c.PendingUpdate == null ? Visibility.Collapsed : Visibility.Visible;
-            if (c.PendingUpdate != null) updateBtn.Content = "Update to v" + c.PendingUpdate.Version.ToString(2);
+            if (c.PendingUpdate != null) updateBtn.Content = "Update to v" + Updater.Ver(c.PendingUpdate.Version);
             right.Children.Add(updateBtn);
             var lk = Ui.Ghost("Lock now", () => c.Lock("button"), "Lock now (Hallow Financials also locks itself after " + c.S.AutoLockMinutes + " minutes)"); lk.Tag = "icon"; lk.Margin = new Thickness(0, 0, 2, 0); lk.Padding = new Thickness(9, 8, 9, 8);
             right.Children.Add(lk);
