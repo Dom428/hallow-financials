@@ -223,6 +223,8 @@ namespace HallowFinancials
             kr.Children.Add(Ui.Btn(showKey ? "Hide Secret Key" : "Show Secret Key (Emergency Kit)", () => { showKey = !showKey; BuildPage(); }));
             sec.Children.Add(kr);
             if (showKey) { var k = Snap.On ? "HF-EXAMPL-E2KEY3-NOTRE4-AL5678-ABCD9Z" : c.ShowSecretKey(); var tb = new TextBox { Text = k ?? "(this PC doesn't keep it)", IsReadOnly = true, Style = Ui.S("Field"), Width = 420, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) }; sec.Children.Add(tb); }
+            // 1.2: the phone copy for Hallow Financials for Android
+            PhoneCopyCard(Card("Phone copy"));
             // reminders + money
             var gen = Card("Bills and money");
             gen.Children.Add(Ui.Switch("Bill reminders (a note through Hallow Hub, or this app's tray icon, a few days before - it says how many bills are due, never amounts or names)", c.S.Reminders, v => { c.S.Reminders = v; c.S.Save(); }));
@@ -283,6 +285,55 @@ namespace HallowFinancials
             ab.Children.Add(Ui.Muted("The icon licence is in the install folder.", 11.5, 0));
             sp.Children.Add(Ui.Muted("Hallow Financials shows your own numbers and trends. It never moves money, never pays bills, never asks for bank passwords and never recommends buying or selling anything - it isn't financial advice.", 11.5, 0));
             return Wrap(sp);
+        }
+
+        // ================= 1.2: Settings > Phone copy (PhoneCopy.cs)
+        public static string SnapPhoneFolder;   // --snap: a made-up folder, never a real one
+        void PhoneCopyCard(StackPanel pc)
+        {
+            pc.Children.Add(Ui.Muted("An encrypted, read-only copy for Hallow Financials for Android: your accounts and balances, transactions, budgets, bills and subscriptions - never your bank connection, rules or import history. It's rewritten a few seconds after each change into a folder you pick: your OneDrive folder, so the phone's OneDrive app can open it.", 11.5, 8));
+            var folder = Snap.On ? SnapPhoneFolder : c.S.PhoneCopyFolder;
+            pc.Children.Add(Ui.Switch("Keep a phone copy (off until you pick a folder)", folder != null, v =>
+            {
+                if (Snap.On) return;
+                if (!v) { var was = c.S.PhoneCopyFolder; c.SetPhoneCopyFolder(null); Say("The phone copy isn't updated any more. The last one stays in " + (was ?? "its folder") + " (encrypted) - delete it there if you don't want it."); BuildPage(); return; }
+                if (!PickPhoneFolder()) BuildPage();
+            }));
+            if (folder == null)
+            {
+                pc.Children.Add(Ui.Muted("The phone opens it with your master password and your Secret Key - the same two things this vault needs on a new PC. Nothing new to remember, nothing weaker.", 11.5, 0));
+                return;
+            }
+            var where = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            where.Children.Add(Ui.T(Path.Combine(folder, PhoneCopy.FileName), 12, false, Ui.R("TextSoft"), 2));
+            DateTime w; var written = Snap.On ? DateTime.Now.AddMinutes(-2).ToString("s") : c.S.PhoneCopyWritten;
+            var problem = Snap.On ? null : c.S.PhoneCopyProblem;
+            if (problem != null) where.Children.Add(Ui.T(problem, 11.5, false, Ui.R("Amber"), 2));
+            else if (c.PhoneCopyBusy) where.Children.Add(Ui.Muted("Writing...", 11.5, 2));
+            else where.Children.Add(Ui.Muted(DateTime.TryParse(written, CultureInfo.InvariantCulture, DateTimeStyles.None, out w) ? "Last written " + Ago(w) + (c.Locked ? " - it's updated again when you unlock" : "") : "Not written yet - it's written when the vault is unlocked.", 11.5, 2));
+            pc.Children.Add(where);
+            var r = new WrapPanel { Margin = new Thickness(0, 8, 0, 6) };
+            r.Children.Add(Ui.Btn("Write it now", () => { if (Snap.On) return; c.WritePhoneCopy(e => { Say(e ?? "Phone copy written."); BuildPage(); }); BuildPage(); }));
+            r.Children.Add(Ui.Btn("Choose a different folder...", () => { if (!Snap.On) PickPhoneFolder(); }));
+            pc.Children.Add(r);
+            pc.Children.Add(Ui.Muted("On the phone: Hallow Financials for Android > Pick the phone copy (in the OneDrive app, this folder), then your master password and your Secret Key once (Security > Show Secret Key above) - after that, your fingerprint.", 11.5, 0));
+        }
+        static string Ago(DateTime t)
+        {
+            var m = (DateTime.Now - t).TotalMinutes;
+            return m < 1 ? "just now" : m < 60 ? (int)m + " min ago" : m < 24 * 60 ? (int)(m / 60) + " h ago" : t.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+        }
+        bool PickPhoneFolder()
+        {
+            using (var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "Where should the phone copy go? Pick a folder your phone can reach - your OneDrive folder, or one inside it.", ShowNewFolderButton = true })
+            {
+                if (!string.IsNullOrEmpty(c.S.PhoneCopyFolder) && Directory.Exists(c.S.PhoneCopyFolder)) dlg.SelectedPath = c.S.PhoneCopyFolder;
+                else { var od = Environment.GetEnvironmentVariable("OneDrive"); if (!string.IsNullOrEmpty(od) && Directory.Exists(od)) dlg.SelectedPath = od; }
+                if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrEmpty(dlg.SelectedPath)) return false;
+                c.SetPhoneCopyFolder(dlg.SelectedPath);
+            }
+            c.WritePhoneCopy(e => { Say(e ?? "Phone copy written - pick it in Hallow Financials for Android."); BuildPage(); });
+            BuildPage(); return true;
         }
     }
 }

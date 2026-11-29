@@ -8,6 +8,13 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.2
+- A phone copy for Hallow Financials for Android (read only): Settings > Phone copy > pick a folder
+  your phone can reach (your OneDrive folder). "Hallow Financials phone copy.hkfin" is rewritten a
+  few seconds after each change. Encrypted; the phone needs your master password and Secret Key,
+  like a new PC. Only what the phone shows - never your bank connection, rules or import history.
+  Off until you turn it on.
+
 WHAT'S NEW IN 1.1.2
 - Update prompts show the full version number (e.g. v1.4.1).
 

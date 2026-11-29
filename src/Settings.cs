@@ -35,6 +35,10 @@ namespace HallowFinancials
         [DataMember] public string LastImport;              // yyyy-MM-dd of the newest import or sync
         [DataMember] public List<Reminder> Upcoming;        // the next due date of each bill (+ how many days before to remind)
         [DataMember] public List<string> Notified;          // "billId|yyyy-MM-dd" reminders already sent
+        // 1.2: the phone copy (PhoneCopy.cs) - off (null) until you pick a folder; where it goes, when it was last written, the last problem
+        [DataMember] public string PhoneCopyFolder;
+        [DataMember] public string PhoneCopyWritten;        // ISO time
+        [DataMember] public string PhoneCopyProblem;
 
         [DataContract] public class Reminder
         {
@@ -62,6 +66,7 @@ namespace HallowFinancials
         void Fix()
         {
             if (Look != "light" && Look != "dark") Look = "hallow";
+            if (string.IsNullOrWhiteSpace(PhoneCopyFolder)) PhoneCopyFolder = null;
             AutoLockMinutes = Math.Max(1, Math.Min(240, AutoLockMinutes));
             if (Upcoming == null) Upcoming = new List<Reminder>();
             if (Notified == null) Notified = new List<string>();

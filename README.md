@@ -7,6 +7,13 @@ Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts
 website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
 never pays anything and never tells you what to buy or sell. Light and dark mode.
 
+**New in 1.2:** a **phone copy** for **Hallow Financials for Android** (read only). Settings > Phone copy > pick a folder your phone can
+reach - your OneDrive folder - and Hallow Financials writes `Hallow Financials phone copy.hkfin` there a few seconds after each change
+(off until you turn it on). It holds only what the phone shows - accounts and balances, transactions, budgets, bills, subscriptions and
+net worth; never the bank connection, rules, memos or import history - encrypted with AES-256-GCM under a key derived from the vault's
+own data key, and it carries the vault's own key wrap: the phone needs your **master password and Secret Key**, exactly like a new PC.
+No new secret, nothing weaker. **Write it now** and **Choose a different folder** are next to it; locking writes any change still waiting.
+
 **New in 1.1.2:** Update prompts show the full version number (e.g. v1.4.1).
 
 **New in 1.1.1:** Cleaner wording: Hallow's own names on everyday screens; the parts that power it are listed under Settings > About.
@@ -60,6 +67,11 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 - **Gamer view**: games, **in-game currency** (V-Bucks, Robux, Riot points...), **skins** and **gaming subscriptions** (Game Pass,
   PS Plus, Discord Nitro, Nintendo Switch Online, EA Play...) from Steam, Epic, PlayStation, Xbox, Nintendo and more, found by
   merchant names - per month, per year, per kind and per platform.
+- **Phone copy (1.2, optional)**: an encrypted, read-only copy for Hallow Financials for Android in a folder you pick (your OneDrive),
+  rewritten a few seconds after each change. The file is `"HFPHONE\0"`, the vault's own key header (KDF, salt, vault id, Secret Key id,
+  master wrap) and the written time, then AES-256-GCM (header as associated data) of the gzip'd contents under
+  HKDF-SHA256(data key, vault id, "HallowFinancials phone copy v1") - so it opens only with your master password and Secret Key, and
+  the phone's key can't open the vault itself.
 - **Export**: your transactions as **CSV** (spreadsheet formulas neutralised), or the whole vault as an **encrypted backup** under a
   password you pick (Argon2id + AES-256-GCM) that **Restore** opens on any PC with just that password.
 
@@ -77,7 +89,8 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 - **Move money**, pay a bill, trade or transfer anything.
 - Give **investment advice**: it shows your own numbers and trends; it never recommends buying or selling anything. Investment
   accounts are balance only.
-- **Send your data anywhere.** The only network use is the optional SimpleFIN sync you set up and the update check on GitHub.
+- **Send your data anywhere.** The only network use is the optional SimpleFIN sync you set up and the update check on GitHub. The
+  phone copy (1.2, off unless you turn it on) is only written, encrypted, into the folder you pick.
 
 ## Install
 
@@ -86,7 +99,7 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 3. Double-click `INSTALL.bat` (no admin needed). It installs to `%LOCALAPPDATA%\Programs\Hallow Financials`.
 
 Your data stays in `%APPDATA%\HallowFinancials`: `vault.hfvault` (+ `.bak`), `backups\`, the Secret Key for this PC
-(`secret-key-*.bin`, DPAPI) and `settings.json` (look, auto-lock, reminders - nothing financial). Uninstalling keeps it.
+(`secret-key-*.bin`, DPAPI) and `settings.json` (look, auto-lock, reminders, the phone copy folder - nothing financial). Uninstalling keeps it.
 Updates come from GitHub releases after you click Update; the download is checked against GitHub's SHA-256.
 
 ## The Hallow family
@@ -109,11 +122,11 @@ Windows' own C# compiler (.NET Framework 4.8), nothing to install:
 .\build.ps1 -Tests   # + tests\FinancialsTests.exe
 ```
 
-`tests\FinancialsTests.exe` runs ~225 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
+`tests\FinancialsTests.exe` runs ~265 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
 HKDF vectors, the vault file (wrong password, tampering, nonces, the Secret Key, backups, Windows Hello via a stub), CSV mapping
 (US, European, no header), OFX / QFX in four bank styles, duplicates, transfers, rules and learning, recurring charges on
 synthetic histories, budgets, the forecast, net worth, bills, the Gamer view, SimpleFIN claim + sync against a local stand-in,
-light-mode contrast, and the family pipe of a headless test copy. `HallowFinancials.exe --snap <folder>` renders every page in
+light-mode contrast, the phone copy (field by field against the PC's own numbers, wrong password / Secret Key, tampered, cut-off and other-format files, a password change, the folder write, the debounced write and the write on lock), and the family pipe of a headless test copy. `HallowFinancials.exe --snap <folder>` renders every page in
 dark and light with the made-up household, off-screen.
 
 Icons: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0).

@@ -257,6 +257,57 @@ namespace HallowFinancials
             try { return v.Data; } finally { Gcm.Wipe(v.dataKey); v.dataKey = null; }
         }
 
+        // ---- 1.2: the key part of the header for the phone copy (PhoneCopy.cs), byte for byte as in the vault file: the KDF and its
+        // parameters, the salt, the flags, the vault id, the Secret Key id and the master wrap. The phone unwraps the data key from it with
+        // the master password and the Secret Key - exactly what a new PC needs. Nothing about the key header changes here.
+        public byte[] KeyHeader()
+        {
+            if (dataKey == null || masterWrap == null || salt == null) throw new VaultException("The vault is locked.");
+            var h = new MemoryStream(); Action<byte[]> put = b => h.Write(b, 0, b.Length);
+            put(KdfParamBytes()); put(new[] { (byte)salt.Length }); put(salt); put(new[] { flags }); put(vaultId); put(skId); put(masterWrap);
+            return h.ToArray();
+        }
+        // the length of a key header starting at `start` (-1 if it isn't one)
+        public static int KeyHeaderLength(byte[] file, int start)
+        {
+            int dummy; var v = ParseKeyHeader(file, start, out dummy); return v == null ? -1 : dummy - start;
+        }
+        static Vault ParseKeyHeader(byte[] file, int start, out int end)
+        {
+            end = -1; var v = new Vault(); int p = start;
+            Func<int, byte[]> take = n => { if (n < 0 || p + n > file.Length) return null; var r = new byte[n]; Buffer.BlockCopy(file, p, r, 0, n); p += n; return r; };
+            var k = take(1); if (k == null) return null; v.kdf = k[0];
+            if (v.kdf == KdfPbkdf2) { var b = take(4); if (b == null) return null; v.iterations = BitConverter.ToInt32(b, 0); }
+            else if (v.kdf == KdfArgon2id) { var b = take(12); if (b == null) return null; v.argM = BitConverter.ToInt32(b, 0); v.argT = BitConverter.ToInt32(b, 4); v.argP = BitConverter.ToInt32(b, 8); }
+            else return null;
+            var sl = take(1); if (sl == null) return null; v.salt = take(sl[0]); if (v.salt == null) return null;
+            var fl = take(1); if (fl == null || (fl[0] & ~FlagSecretKey) != 0) return null; v.flags = fl[0];
+            v.vaultId = take(16); v.skId = take(8); v.masterWrap = take(Gcm.NonceSize + 32 + Gcm.TagSize);
+            if (v.vaultId == null || v.skId == null || v.masterWrap == null) return null;
+            end = p; return v;
+        }
+        // master password (+ the Secret Key typed, or the one this PC keeps) -> the data key of a key header
+        public static byte[] UnwrapKeyHeader(byte[] keyHeader, byte[] password, byte[] secretKey)
+        {
+            int end; var v = ParseKeyHeader(keyHeader, 0, out end);
+            if (v == null || end != keyHeader.Length) throw new VaultException(Damaged);
+            byte[] sk = null;
+            if (v.UsesSecretKey)
+            {
+                sk = secretKey != null ? (byte[])secretKey.Clone() : SecretKey.Load(v.vaultId, v.skId);
+                if (sk == null) throw new SecretKeyNeededException("This needs the vault's Secret Key.");
+                if (!SecretKey.Id(sk).SequenceEqual(v.skId)) { Gcm.Wipe(sk); throw new SecretKeyNeededException("That Secret Key isn't the one for this vault - check your Emergency Kit."); }
+            }
+            try
+            {
+                var kek = v.MasterKek(password, sk);
+                try { return Gcm.Open(kek, v.masterWrap, v.AadMaster()); }
+                catch (AuthFailedException) { throw new VaultException("Wrong master password (or the file was changed)."); }
+                finally { Gcm.Wipe(kek); }
+            }
+            finally { Gcm.Wipe(sk); }
+        }
+
         // --snap pictures only: a vault with made-up data and no key
         public static Vault Pretend(FinData d) { var v = new Vault { Data = d, kdf = KdfArgon2id, argM = ArgonMemoryKiB, argT = ArgonPasses, argP = ArgonLanes, flags = FlagSecretKey }; return v; }
 

@@ -1,0 +1,169 @@
+﻿// Hallow Financials 1.2 - the phone copy: an encrypted, read-only copy of what Hallow Financials for Android shows, written into a folder
+// you pick (your OneDrive folder - the phone's OneDrive app can then hand that one FILE to the phone) a few seconds after each change.
+// Off until you turn it on in Settings > Phone copy.
+//
+// No new secret and nothing weaker than the vault: the file carries the vault's own key wrap, so the phone needs your master password AND
+// your Secret Key - exactly what opening the vault on a new PC needs. The phone's key is derived from the vault's data key (one-way), so
+// even a phone's key could never open the vault itself.
+//
+// File format 1 (all integers little-endian):
+//   "HFPHONE\0" | u16 format = 1
+//   | the vault's key header, byte for byte as in the vault file: u8 kdf (1 = PBKDF2: u32 iterations | 2 = Argon2id: u32 memory KiB,
+//     u32 passes, u32 lanes) | u8 saltLen | salt | u8 flags (1 = Secret Key mixed in) | vault id (16) | Secret Key id (8) | master wrap:
+//     nonce(12) ct(32) tag(16)  - the wrap's AAD is the vault's own ("HFWRAP1M" | vault id | kdf + parameters | flags & 1 | Secret Key id)
+//   | i64 written (Unix milliseconds, UTC) | data nonce (12) | u32 cipherLength = the header (everything before the ciphertext is its AAD)
+//   | ciphertext | tag (16)
+// data key = AES-256-GCM-open(KEK, master wrap), KEK = HKDF-SHA256(Argon2id(master password, salt) || Secret Key, salt = vault id,
+//   info = "HallowFinancials 2SKD v1")  (Vault.cs - unchanged)
+// phone key = HKDF-SHA256(data key, salt = vault id, info = "HallowFinancials phone copy v1")
+// ciphertext = AES-256-GCM(phone key, a fresh random nonce, gzip(UTF-8 JSON of Payload below), AAD = header)
+//
+// What's inside is only what the phone shows: accounts (name, type, currency, balance, bank, last 4 digits), categories, transactions
+// (date, amount, description, category - no memo, no FITID, no import ids), budgets, bills, subscriptions found, net worth by month and
+// the home currency. Never the bank connection (SimpleFIN's access address), rules, CSV layouts, import history or anything else.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+namespace HallowFinancials
+{
+    public static class PhoneCopy
+    {
+        public const string FileName = "Hallow Financials phone copy.hkfin";
+        public const ushort Format = 1;
+        public const int PayloadFormat = 1;
+        public const int MaxTxns = 25000;           // the newest ones (years of a busy household); the phone says when older ones were left out
+        static readonly byte[] Magic = Encoding.ASCII.GetBytes("HFPHONE\0");
+        static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        public static byte[] Key(byte[] dataKey, byte[] vaultId) { return Hkdf.Derive(dataKey, vaultId, Encoding.ASCII.GetBytes("HallowFinancials phone copy v1"), 32); }
+
+        // the whole file, from the unlocked vault (throws VaultException when it's locked)
+        public static byte[] Build(Vault v, DateTime today, DateTime now)
+        {
+            if (v == null || !v.Unlocked) throw new VaultException("The vault is locked.");
+            return Seal(v, Gzip(Encoding.UTF8.GetBytes(Json(Payload(v.Data, today, now)))), now);
+        }
+        static byte[] Seal(Vault v, byte[] plain, DateTime now)
+        {
+            var dk = v.DataKeyCopy(); byte[] key = null;
+            try
+            {
+                key = Key(dk, v.VaultId);
+                var nonce = Rng.Bytes(Gcm.NonceSize);
+                var h = new MemoryStream(); Action<byte[]> put = b => h.Write(b, 0, b.Length);
+                put(Magic); put(BitConverter.GetBytes(Format)); put(v.KeyHeader());
+                put(BitConverter.GetBytes((long)(now.ToUniversalTime() - Epoch).TotalMilliseconds)); put(nonce); put(BitConverter.GetBytes(plain.Length));
+                var header = h.ToArray();
+                byte[] c, t; Gcm.EncryptRaw(key, nonce, plain, header, out c, out t);
+                var file = new byte[header.Length + c.Length + t.Length];
+                Buffer.BlockCopy(header, 0, file, 0, header.Length); Buffer.BlockCopy(c, 0, file, header.Length, c.Length); Buffer.BlockCopy(t, 0, file, header.Length + c.Length, t.Length);
+                return file;
+            }
+            finally { Gcm.Wipe(dk); Gcm.Wipe(key); Gcm.Wipe(plain); }
+        }
+        static byte[] Gzip(byte[] b)
+        {
+            using (var ms = new MemoryStream())
+            {
+                using (var z = new GZipStream(ms, CompressionLevel.Optimal, true)) z.Write(b, 0, b.Length);
+                Gcm.Wipe(b); return ms.ToArray();
+            }
+        }
+
+        // written next to the file under a name of its own, then put in place in one step (a phone reading meanwhile sees the old one or the new one)
+        public static string Write(string folder, byte[] bytes)
+        {
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) throw new IOException("The phone copy folder isn't there any more - pick it again in Settings > Phone copy.");
+            var path = Path.Combine(folder, FileName);
+            var tmp = Path.Combine(folder, "~" + FileName + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
+            using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough)) { f.Write(bytes, 0, bytes.Length); f.Flush(true); }
+            for (int i = 0; ; i++)
+            {
+                try { if (File.Exists(path)) File.Replace(tmp, path, null, true); else File.Move(tmp, path); break; }
+                catch (IOException) { if (i >= 4) { try { File.Delete(tmp); } catch { } throw; } Thread.Sleep(150 * (i + 1)); }
+                catch (UnauthorizedAccessException) { if (i >= 4) { try { File.Delete(tmp); } catch { } throw; } Thread.Sleep(150 * (i + 1)); }
+            }
+            return path;
+        }
+
+        // ---- what the phone shows
+        static object Num(decimal d) { return d; }
+        static string Iso(DateTime d) { return d.ToString("yyyy-MM-dd", Inv); }
+        public static Dictionary<string, object> Payload(FinData d, DateTime today, DateTime now)
+        {
+            today = today.Date;
+            var countable = new HashSet<Txn>(Spending.Countable(d));
+            var income = new HashSet<Txn>(Spending.Income(d));
+            var accounts = d.Accounts.Select(a => (object)new Dictionary<string, object> {
+                { "id", a.Id }, { "name", a.Name }, { "type", a.Type }, { "currency", (a.Currency ?? "").ToUpperInvariant() }, { "balance", Num(Balances.Now(d, a)) },
+                { "bank", a.Bank }, { "mask", a.Mask }, { "closed", a.Closed } }).ToList();
+            var cats = d.Categories.Select(c => (object)new Dictionary<string, object> { { "id", c.Id }, { "name", c.Name }, { "kind", c.Kind }, { "icon", c.Icon } }).ToList();
+            var known = new HashSet<string>(d.Accounts.Select(a => a.Id));
+            var all = d.Txns.Where(t => known.Contains(t.AccountId) && Dates.Parse(t.Date) != DateTime.MinValue).OrderByDescending(t => t.Date, StringComparer.Ordinal).ToList();
+            var txns = all.Take(MaxTxns).Select(t => (object)new Dictionary<string, object> {
+                { "id", t.Id }, { "a", t.AccountId }, { "d", t.Date }, { "amt", Num(t.Amount) }, { "desc", t.Description }, { "cat", t.Category ?? "" },
+                { "tr", t.IsTransfer }, { "s", countable.Contains(t) }, { "in", income.Contains(t) } }).ToList();
+            var budgets = d.Budgets.Select(b => (object)new Dictionary<string, object> { { "cat", b.Category }, { "monthly", Num(b.Monthly) }, { "rollover", b.Rollover }, { "since", b.Since ?? "" } }).ToList();
+            var bills = d.Bills.Select(b => (object)new Dictionary<string, object> {
+                { "id", b.Id }, { "name", b.Name }, { "amount", b.Amount.HasValue ? Num(b.Amount.Value) : null }, { "currency", string.IsNullOrEmpty(b.Currency) ? d.HomeCurrency : b.Currency.ToUpperInvariant() },
+                { "due", b.NextDue ?? "" }, { "repeat", string.IsNullOrEmpty(b.Repeat) ? "once" : b.Repeat }, { "paused", b.Paused }, { "cat", b.Category ?? "" }, { "remind", b.RemindDays } }).ToList();
+            var subs = Recurring.Find(d, today).Where(s => !s.Cancelled && !s.Stopped).Select(s => (object)new Dictionary<string, object> {
+                { "name", s.Name }, { "cat", s.Category ?? "" }, { "amount", Num(s.Amount) }, { "every", s.Every }, { "days", s.IntervalDays }, { "next", Iso(s.Next) },
+                { "yearly", Num(s.Yearly) }, { "bill", s.BillLike }, { "gaming", s.Gaming } }).ToList();
+            var nw = d.Accounts.Count == 0 ? new List<NetWorth.Point>() : NetWorth.Series(d, today, 13);
+            var worth = nw.Select(p => (object)new Dictionary<string, object> { { "day", Iso(p.Day) }, { "assets", Num(p.Assets) }, { "debts", Num(p.Debts) } }).ToList();
+            return new Dictionary<string, object> {
+                { "format", PayloadFormat }, { "app", "Hallow Financials " + Program.Version }, { "written", now.ToString("yyyy-MM-ddTHH:mm:ss", Inv) }, { "today", Iso(today) },
+                { "home", (d.HomeCurrency ?? "USD").ToUpperInvariant() }, { "accounts", accounts }, { "categories", cats }, { "txns", txns }, { "txnsLeftOut", Math.Max(0, all.Count - MaxTxns) },
+                { "oldest", all.Count == 0 ? "" : all[Math.Min(all.Count, MaxTxns) - 1].Date },
+                { "budgets", budgets }, { "bills", bills }, { "subs", subs }, { "netWorth", worth } };
+        }
+        public static string Json(object o) { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 16 }.Serialize(o); }
+
+        // ---- reading one back (the tests, and "Write now" checks what it wrote): the master password + Secret Key, or the phone key
+        public class Opened { public long Written; public byte[] VaultId; public string Json; }
+        public static Opened Open(byte[] file, byte[] password, byte[] secretKey)
+        {
+            int p; var vid = ParseHeader(file, out p);
+            // the key header is exactly the vault's: let Vault check it and unwrap the data key
+            var keyHeader = new byte[p - 10 - 8]; Buffer.BlockCopy(file, 10, keyHeader, 0, keyHeader.Length);
+            var dk = Vault.UnwrapKeyHeader(keyHeader, password, secretKey);
+            byte[] key = null; try { key = Key(dk, vid); return Decrypt(file, key); } finally { Gcm.Wipe(dk); Gcm.Wipe(key); }
+        }
+        public static Opened OpenWithKey(byte[] file, byte[] phoneKey) { return Decrypt(file, phoneKey); }
+        // -> the vault id; p = where the written time starts
+        static byte[] ParseHeader(byte[] file, out int p)
+        {
+            if (file == null || file.Length < 10 || !file.Take(8).SequenceEqual(Magic)) throw new VaultException("This isn't a Hallow Financials phone copy.");
+            var ver = BitConverter.ToUInt16(file, 8); if (ver != Format) throw new VaultException("This phone copy has format " + ver + " - this Hallow Financials reads format " + Format + ".");
+            var kh = Vault.KeyHeaderLength(file, 10); if (kh < 0) throw new VaultException("The phone copy is damaged.");
+            p = 10 + kh + 8;
+            var vid = new byte[16]; Buffer.BlockCopy(file, 10 + kh - 60 - 24, vid, 0, 16);
+            return vid;
+        }
+        static Opened Decrypt(byte[] file, byte[] key)
+        {
+            int p; var vid = ParseHeader(file, out p);
+            if (p + Gcm.NonceSize + 4 > file.Length) throw new VaultException("The phone copy is damaged.");
+            var written = BitConverter.ToInt64(file, p - 8);
+            var nonce = new byte[Gcm.NonceSize]; Buffer.BlockCopy(file, p, nonce, 0, Gcm.NonceSize);
+            int clen = BitConverter.ToInt32(file, p + Gcm.NonceSize); int end = p + Gcm.NonceSize + 4;
+            if (clen < 0 || (long)end + clen + Gcm.TagSize != file.Length) throw new VaultException("The phone copy is damaged.");
+            var header = new byte[end]; Buffer.BlockCopy(file, 0, header, 0, end);
+            var ct = new byte[clen]; Buffer.BlockCopy(file, end, ct, 0, clen);
+            var tag = new byte[Gcm.TagSize]; Buffer.BlockCopy(file, end + clen, tag, 0, Gcm.TagSize);
+            byte[] z;
+            try { z = Gcm.DecryptRaw(key, nonce, ct, tag, header); } catch (AuthFailedException) { throw new VaultException("The phone copy is damaged or was changed."); }
+            using (var ms = new MemoryStream(z)) using (var g = new GZipStream(ms, CompressionMode.Decompress)) using (var r = new StreamReader(g, Encoding.UTF8))
+                return new Opened { Written = written, VaultId = vid, Json = r.ReadToEnd() };
+        }
+    }
+}

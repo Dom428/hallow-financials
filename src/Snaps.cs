@@ -41,6 +41,10 @@ namespace HallowFinancials
             var sd = c.D; var a0 = sd.Accounts[0]; sd.SimpleFin = new SimpleFinState { AccessUrl = "https://demo:demo@bridge.example/simplefin", LastSync = today.AddHours(-3).ToString("s") }; a0.SimpleFinId = "ACT-DEMO";
             w.Show("import"); Snap.Save(w, F("import-bank-connected"), 1300, 0); w.Show("accounts"); Snap.Save(w, F("accounts-bank-connected"), 1300, 860);
             sd.SimpleFin = null; a0.SimpleFinId = null;
+            // 1.2: Settings > Phone copy, off and on (a made-up folder - nothing is written in this mode)
+            MainWindow.SnapPhoneFolder = null; w.Show("settings"); Snap.Save(w, F("settings-phone-off"), 1300, 0);
+            MainWindow.SnapPhoneFolder = @"C:\Users\Example\OneDrive\Hallow Financials"; w.Show("settings"); Snap.Save(w, F("settings-phone-on"), 1300, 0); Snap.Save(w, F("settings-phone-on-narrow"), 1040, 0);
+            MainWindow.SnapPhoneFolder = null;
             // an empty vault (first run)
             c.V = Vault.Pretend(FinData.NewDefault()); w.Show("overview"); Snap.Save(w, F("overview-empty"), 1300, 820);
             // the dialogs

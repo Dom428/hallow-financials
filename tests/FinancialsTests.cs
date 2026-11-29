@@ -37,7 +37,7 @@ namespace HallowFinancials.Tests
             var groups = new Dictionary<string, Action> {
                 { "crypto", Crypto }, { "vault", VaultTests }, { "money", MoneyTests }, { "csv", CsvTests }, { "ofx", OfxTests }, { "dedup", DedupTests }, { "transfers", TransferTests },
                 { "rules", RuleTests }, { "recurring", RecurringTests }, { "budgets", BudgetTests }, { "networth", NetWorthTests }, { "forecast", ForecastTests }, { "bills", BillTests },
-                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "pipe", PipeTests } };
+                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "pipe", PipeTests } };
             foreach (var g in groups)
             {
                 if (only != null && only != g.Key) continue;
@@ -585,6 +585,81 @@ namespace HallowFinancials.Tests
             Check("everything gets a category", d.Txns.Count(t => string.IsNullOrEmpty(t.Category)) == 0, d.Txns.Where(t => string.IsNullOrEmpty(t.Category)).Select(t => t.Description).FirstOrDefault());
         }
 
+        // ================= 1.2: the phone copy (made-up household, test folder only)
+        static Dictionary<string, object> J(string json) { return new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(json); }
+        static List<Dictionary<string, object>> L(object o) { return ((System.Collections.ArrayList)o).Cast<Dictionary<string, object>>().ToList(); }
+        static void PhoneTests()
+        {
+            var dir = Path.Combine(TestDir, "phone"); Directory.CreateDirectory(dir); var path = Path.Combine(dir, "vault.hfvault");
+            var today = new DateTime(2026, 11, 21); var now = new DateTime(2026, 11, 21, 9, 30, 0);
+            byte[] sk; var v = Vault.Create(path, A("phone test password"), out sk);
+            v.Data = FakeHousehold.Make(today);
+            v.Data.SimpleFin = new SimpleFinState { AccessUrl = "https://zqxuser:zqxpass@bridge.example/simplefin" };
+            v.Data.Txns[0].Memo = "ZQXMEMO"; v.Data.Rules.Add(new Rule { Kind = "contains", Text = "zqxrule", Category = "other" });
+            v.Data.Mappings.Add(new CsvMapping { Name = "ZQX bank layout" });
+            v.Data.Budgets.Add(new Budget { Category = "dining", Monthly = 150m, Rollover = true, Since = "2026-08" });
+            v.Save();
+            var d = v.Data;
+            var file = PhoneCopy.Build(v, today, now);
+            var text = Encoding.ASCII.GetString(file) + Encoding.Unicode.GetString(file);
+            Check("the phone copy starts with HFPHONE format 1 and holds nothing readable", Encoding.ASCII.GetString(file, 0, 7) == "HFPHONE" && BitConverter.ToUInt16(file, 8) == 1 && !text.Contains("Checking") && !text.Contains("NETFLIX") && !text.Contains("1450.00"));
+            Check("it carries the vault's own key header (same KDF, salt, vault id and master wrap)", file.Skip(10).Take(v.KeyHeader().Length).SequenceEqual(v.KeyHeader()));
+            var o = PhoneCopy.Open(file, A("phone test password"), sk);
+            var j = J(o.Json);
+            Check("opens with the master password + Secret Key", (int)j["format"] == 1 && (string)j["home"] == "USD" && (string)j["today"] == "2026-11-21");
+            Check("the written time is in the header", o.Written == (long)(now.ToUniversalTime() - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds);
+            var accts = L(j["accounts"]);
+            Check("every account with its balance (Balances.Now), type, currency, bank and last 4", accts.Count == d.Accounts.Count && d.Accounts.All(a => accts.Any(x => (string)x["id"] == a.Id && (string)x["name"] == a.Name && (string)x["type"] == a.Type && Convert.ToDecimal(x["balance"]) == Balances.Now(d, a) && (string)x["mask"] == a.Mask && (string)x["bank"] == a.Bank)));
+            var txns = L(j["txns"]);
+            Check("every transaction, newest first", txns.Count == d.Txns.Count && string.CompareOrdinal((string)txns[0]["d"], (string)txns[txns.Count - 1]["d"]) >= 0 && Convert.ToInt32(j["txnsLeftOut"]) == 0);
+            var t0 = d.Txns.First(t => t.Description == "OAK STREET LETTINGS RENT"); var x0 = txns.First(t => (string)t["id"] == t0.Id);
+            Check("a transaction's fields: account, date, amount, description, category", (string)x0["a"] == t0.AccountId && (string)x0["d"] == t0.Date && Convert.ToDecimal(x0["amt"]) == t0.Amount && (string)x0["desc"] == t0.Description && (string)x0["cat"] == t0.Category);
+            var month = "2026-11"; var cs = new HashSet<string>(Spending.Countable(d).Select(t => t.Id));
+            Check("the spending flag matches the PC's Spending.Countable (transfers and income left out)", txns.All(t => (bool)t["s"] == cs.Contains((string)t["id"])) && txns.Where(t => (bool)t["tr"]).All(t => !(bool)t["s"]));
+            Check("this month's spending from the flags = the PC's total", txns.Where(t => (bool)t["s"] && ((string)t["d"]).StartsWith(month)).Sum(t => -Convert.ToDecimal(t["amt"])) == Spending.Total(d, month));
+            Check("this month's income from the flags = the PC's total", txns.Where(t => (bool)t["in"] && ((string)t["d"]).StartsWith(month)).Sum(t => Convert.ToDecimal(t["amt"])) == Spending.IncomeTotal(d, month));
+            var bud = L(j["budgets"]); Check("budgets: category, monthly amount, rollover, since", bud.Count == d.Budgets.Count && bud.Any(b => (string)b["cat"] == "dining" && Convert.ToDecimal(b["monthly"]) == 150m && (bool)b["rollover"] && (string)b["since"] == "2026-08"));
+            var bills = L(j["bills"]); Check("bills: name, amount, next due, repeat", bills.Count == d.Bills.Count && d.Bills.All(b => bills.Any(x => (string)x["name"] == b.Name && (string)x["due"] == b.NextDue && (string)x["repeat"] == b.Repeat)));
+            var subs = L(j["subs"]); var found = Recurring.Find(d, today).Where(s => !s.Cancelled && !s.Stopped).ToList();
+            Check("subscriptions: the ones the PC finds, without cancelled or stopped ones (Dropbox is cancelled)", subs.Count == found.Count && subs.Any(s => (string)s["name"] == found[0].Name) && !subs.Any(s => ((string)s["name"]).ToLowerInvariant().Contains("dropbox")));
+            Check("net worth: 13 month ends", L(j["netWorth"]).Count == NetWorth.Series(d, today, 13).Count);
+            var json = o.Json;
+            Check("never the bank connection, memos, rules, CSV layouts, FITIDs or import ids", !json.Contains("zqxpass") && !json.Contains("bridge.example") && !json.Contains("ZQXMEMO") && !json.Contains("zqxrule") && !json.Contains("ZQX bank") && !json.Contains("FitId") && !json.Contains("ImportId") && !json.Contains("SimpleFin") && !json.Contains("Checkpoints"));
+            // refusals
+            Check("a wrong master password is refused", Throws(() => PhoneCopy.Open(file, A("phone test passworD"), sk)));
+            Check("a wrong Secret Key is refused", Throws(() => PhoneCopy.Open(file, A("phone test password"), SecretKey.New())));
+            bool allFlips = true; foreach (var at in new[] { 12, 40, file.Length / 2, file.Length - 20, file.Length - 1 }) { var x = (byte[])file.Clone(); x[at] ^= 1; if (!Throws(() => PhoneCopy.Open(x, A("phone test password"), sk))) allFlips = false; }
+            Check("a changed byte anywhere (header, written time, data, tag) is refused", allFlips);
+            Check("a cut-off file is refused", Throws(() => PhoneCopy.Open(file.Take(file.Length - 1).ToArray(), A("phone test password"), sk)) && Throws(() => PhoneCopy.Open(file.Take(30).ToArray(), A("phone test password"), sk)));
+            var newer = (byte[])file.Clone(); newer[8] = 2; string msg = null; try { PhoneCopy.Open(newer, A("phone test password"), sk); } catch (VaultException e) { msg = e.Message; }
+            Check("another format is refused with a clear message", msg != null && msg.Contains("format 2"));
+            Check("the vault file itself isn't a phone copy", Throws(() => PhoneCopy.Open(File.ReadAllBytes(path), A("phone test password"), sk)));
+            // the phone key: from the data key, one way
+            var dk = v.DataKeyCopy(); var pk = PhoneCopy.Key(dk, v.VaultId);
+            Check("the phone key opens the phone copy", J(PhoneCopy.OpenWithKey(file, pk).Json).ContainsKey("accounts"));
+            Check("the phone key is not the vault's data key and doesn't open the vault", !pk.SequenceEqual(dk) && Throws(() => Vault.OpenWithDataKey(path, pk)));
+            var file2 = PhoneCopy.Build(v, today, now);
+            Check("a fresh nonce on every write", !file.Skip(file.Length - 16).SequenceEqual(file2.Skip(file2.Length - 16)));
+            // a new master password: the next copy opens with it (not the old one), and the phone's key still opens it (fingerprint keeps working)
+            v.ChangePassword(A("a changed phone password"));
+            var file3 = PhoneCopy.Build(v, today, now);
+            Check("after a password change: the new password opens the new copy, the old one doesn't", PhoneCopy.Open(file3, A("a changed phone password"), sk) != null && Throws(() => PhoneCopy.Open(file3, A("phone test password"), sk)));
+            Check("after a password change: the phone's key still opens the new copy", J(PhoneCopy.OpenWithKey(file3, pk).Json).ContainsKey("txns"));
+            // writing into the folder
+            var od = Path.Combine(dir, "Made-up OneDrive"); Directory.CreateDirectory(od);
+            var wp = PhoneCopy.Write(od, file); PhoneCopy.Write(od, file3);
+            Check("written as 'Hallow Financials phone copy.hkfin', replaced in one step, no temp file left", Path.GetFileName(wp) == "Hallow Financials phone copy.hkfin" && File.ReadAllBytes(wp).SequenceEqual(file3) && Directory.GetFiles(od).Length == 1);
+            Check("a folder that's gone is a clear error", Throws(() => PhoneCopy.Write(Path.Combine(dir, "gone"), file)));
+            // an empty vault, and a locked one
+            var e0 = Vault.Create(Path.Combine(dir, "empty.hfvault"), A("empty vault pw"), out sk);
+            var je = J(PhoneCopy.Open(PhoneCopy.Build(e0, today, now), A("empty vault pw"), sk).Json);
+            Check("an empty vault makes a valid phone copy (no accounts, no transactions)", L(je["accounts"]).Count == 0 && L(je["txns"]).Count == 0 && (string)je["oldest"] == "");
+            e0.Dispose(); Check("a locked vault can't make one", Throws(() => PhoneCopy.Build(e0, today, now)));
+            v.Dispose(); Gcm.Wipe(dk); Gcm.Wipe(pk);
+            // settings: off by default, and older settings files load fine
+            var s0 = new FinSettings(); Check("the phone copy is off by default", s0.PhoneCopyFolder == null);
+        }
+
         // ================= the family pipe and status of a test copy (headless, its own test folder and pipe name)
         static void PipeTests()
         {
@@ -597,7 +672,20 @@ namespace HallowFinancials.Tests
             {
                 string ping = null; for (int i = 0; i < 50 && ping == null; i++) { Thread.Sleep(200); ping = Family.Send("Financials", "ping", 2000); }
                 Check("ping answers with the version", ping != null && ping.Contains("\"app\":\"Financials\"") && ping.Contains("\"version\":\"" + Program.Version + "\""), ping);
+                var pdir = Path.Combine(TestDir, "pipe-phone"); Directory.CreateDirectory(pdir); var pfile = Path.Combine(pdir, PhoneCopy.FileName);
+                Check("1.2: test-phone turns the phone copy on (a test folder)", Family.Send("Financials", "test-phone " + pdir, 3000) == "ok");
                 Check("test-fake: a made-up vault, unlocked", Family.Send("Financials", "test-fake", 30000) == "ok");
+                for (int i = 0; i < 60 && !File.Exists(pfile); i++) Thread.Sleep(250);
+                Check("1.2: a few seconds after unlocking, the phone copy is written", File.Exists(pfile));
+                byte[] pbytes = File.Exists(pfile) ? File.ReadAllBytes(pfile) : new byte[0]; PhoneCopy.Opened po = null;
+                try { po = PhoneCopy.Open(pbytes, A("test password only"), null); } catch { }
+                Check("1.2: it opens with the vault's master password (and its Secret Key)", po != null && po.Json.Contains("Everyday Checking"));
+                var w0 = po == null ? 0 : po.Written; Thread.Sleep(1100);
+                Check("1.2: a save, then lock at once: the waiting phone copy is written before the vault locks", Family.Send("Financials", "test-save", 10000) == "ok" && Family.Send("Financials", "lock", 5000) == "ok");
+                long w1 = 0; for (int i = 0; i < 40 && w1 <= w0; i++) { Thread.Sleep(250); try { w1 = PhoneCopy.Open(File.ReadAllBytes(pfile), A("test password only"), null).Written; } catch { } }
+                Check("1.2: ... with a newer written time", w1 > w0, w0 + " -> " + w1);
+                Check("unlock again for the rest", Family.Send("Financials", "test-unlock test password only", 30000) == "ok");
+                Check("1.2: test-phone with nothing turns it off again", Family.Send("Financials", "test-phone", 3000) == "ok");
                 var st = Family.Send("Financials", "status", 5000);
                 Check("status: unlocked, a vault, bills due soon counted, last import date", st != null && st.Contains("\"locked\":false") && st.Contains("\"vault\":true") && st.Contains("\"billsDueSoon\":") && st.Contains("\"lastImport\":\"" + DateTime.Today.AddDays(-2).ToString("yyyy-MM-dd")), st);
                 var json = st.Substring(3);

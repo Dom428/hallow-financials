@@ -20,14 +20,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Hallow Financials")]
 [assembly: AssemblyProduct("Hallow Financials")]
 [assembly: AssemblyDescription("Private personal finance on your PC")]
-[assembly: AssemblyVersion("1.1.2.0")]
-[assembly: AssemblyFileVersion("1.1.2.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace HallowFinancials
 {
     public static class Program
     {
-        public const string Version = "1.1.2";
+        public const string Version = "1.2";
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
 
         [STAThread]
@@ -173,11 +173,13 @@ namespace HallowFinancials
             V = v; Used(); Log("unlocked (" + how + ")");
             Crash.Secrets = SimpleFin.Secrets(v.Data.SimpleFin == null ? null : v.Data.SimpleFin.AccessUrl);
             Bills.Roll(D, Today); RefreshSchedule();
+            PhoneCopySoon();   // 1.2: today's bills and balances for the phone
             Fire();
         }
         public void Lock(string why)
         {
             if (V == null) return;
+            if (phoneTimer != null && phoneTimer.IsEnabled) { phoneTimer.Stop(); WritePhoneCopy(null); }   // 1.2: a change waiting for the phone goes out first
             V.Dispose(); V = null; Crash.Secrets = new string[0]; Log("locked (" + why + ")");
             if (main != null) main.LockedNow();
             Fire();
@@ -187,7 +189,7 @@ namespace HallowFinancials
         {
             if (V == null) return "The vault is locked.";
             if (SnapMode) return null;
-            try { V.Save(); RefreshSchedule(); Fire(); return null; }
+            try { V.Save(); RefreshSchedule(); PhoneCopySoon(); Fire(); return null; }
             catch (Exception e) { Log("save failed: " + e.GetType().Name); return "Couldn't save: " + e.Message; }
         }
         void RefreshSchedule()
@@ -201,7 +203,44 @@ namespace HallowFinancials
         public void ChangePassword(string pw, Action<string> done)
         {
             var b = Encoding.UTF8.GetBytes(pw); var v = V;
-            Run(() => { try { v.ChangePassword(b); return true; } finally { Gcm.Wipe(b); } }, (r, err) => { if (err == null && S.UseHello && V != null) { var k = V.DataKeyCopy(); try { Hello.Enable(k); } finally { Gcm.Wipe(k); } } done(err); }, "Changing the master password...");
+            Run(() => { try { v.ChangePassword(b); return true; } finally { Gcm.Wipe(b); } }, (r, err) => { if (err == null && S.UseHello && V != null) { var k = V.DataKeyCopy(); try { Hello.Enable(k); } finally { Gcm.Wipe(k); } } if (err == null) PhoneCopySoon(); done(err); }, "Changing the master password...");
+        }
+        // ---------------- 1.2: the phone copy (PhoneCopy.cs) - rewritten a few seconds after the last change while it's on and unlocked
+        DispatcherTimer phoneTimer; public bool PhoneCopyBusy;
+        public bool PhoneCopyOn { get { return !string.IsNullOrEmpty(S.PhoneCopyFolder); } }
+        public void PhoneCopySoon()
+        {
+            if (SnapMode || !PhoneCopyOn || V == null) return;
+            if (phoneTimer == null) { phoneTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) }; phoneTimer.Tick += (s, e) => { phoneTimer.Stop(); WritePhoneCopy(null); }; }
+            phoneTimer.Stop(); phoneTimer.Start();
+        }
+        // built here (one consistent moment of the vault, while it's unlocked), written to the folder on a background thread
+        public void WritePhoneCopy(Action<string> done)
+        {
+            if (SnapMode || !PhoneCopyOn || V == null) { if (done != null) done(V == null ? "Unlock first." : "The phone copy is off."); return; }
+            byte[] bytes;
+            try { bytes = PhoneCopy.Build(V, Today, DateTime.Now); }
+            catch (Exception e) { Log("phone copy failed: " + e.GetType().Name); if (done != null) done("Couldn't make the phone copy: " + e.Message); return; }
+            var folder = S.PhoneCopyFolder; PhoneCopyBusy = true;
+            new Thread(() =>
+            {
+                string err = null;
+                try { PhoneCopy.Write(folder, bytes); }
+                catch (Exception e) { err = e is IOException || e is UnauthorizedAccessException ? "Couldn't write the phone copy: " + e.Message : "Couldn't write the phone copy."; }
+                ui.BeginInvoke(new Action(() =>
+                {
+                    PhoneCopyBusy = false;
+                    if (S.PhoneCopyFolder == folder) { if (err == null) S.PhoneCopyWritten = DateTime.Now.ToString("s"); S.PhoneCopyProblem = err; S.Save(); }
+                    Log(err == null ? "phone copy written" : "phone copy not written");
+                    if (done != null) done(err); else if (main != null) main.Refresh();
+                }));
+            }) { IsBackground = true, Name = "phone copy" }.Start();
+        }
+        public void SetPhoneCopyFolder(string folder)
+        {
+            S.PhoneCopyFolder = string.IsNullOrWhiteSpace(folder) ? null : folder; S.PhoneCopyProblem = null; if (S.PhoneCopyFolder == null) S.PhoneCopyWritten = null;
+            S.Save(); Log(S.PhoneCopyFolder == null ? "phone copy off" : "phone copy on");
+            if (S.PhoneCopyFolder == null && phoneTimer != null) phoneTimer.Stop();
         }
         public string ShowSecretKey() { if (V == null) return null; var k = V.CurrentSecretKey(); if (k == null) return null; try { return SecretKey.Format(k); } finally { Gcm.Wipe(k); } }
         public string SetHello(bool on)
@@ -472,6 +511,8 @@ namespace HallowFinancials
                         byte[] sk; var v = Vault.Create(FinSettings.VaultPath, Encoding.UTF8.GetBytes("test password only"), out sk); Gcm.Wipe(sk);
                         v.Data = FakeHousehold.Make(DateTime.Today); v.Save(); Opened(v, "test"); return "ok";
                     }
+                case "test-phone": SetPhoneCopyFolder(arg.Length == 0 ? null : arg); PhoneCopySoon(); return "ok";   // 1.2: the phone copy into a test folder
+                case "test-save": return Save() ?? "ok";
                 case "test-lock": Lock("test"); return "ok " + Locked;
                 case "test-unlock":
                     {
