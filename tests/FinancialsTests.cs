@@ -37,7 +37,7 @@ namespace HallowFinancials.Tests
             var groups = new Dictionary<string, Action> {
                 { "crypto", Crypto }, { "vault", VaultTests }, { "money", MoneyTests }, { "csv", CsvTests }, { "ofx", OfxTests }, { "dedup", DedupTests }, { "transfers", TransferTests },
                 { "rules", RuleTests }, { "recurring", RecurringTests }, { "budgets", BudgetTests }, { "networth", NetWorthTests }, { "forecast", ForecastTests }, { "bills", BillTests },
-                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "pipe", PipeTests } };
+                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "outbox", OutboxTests }, { "pipe", PipeTests } };
             foreach (var g in groups)
             {
                 if (only != null && only != g.Key) continue;
@@ -660,6 +660,142 @@ namespace HallowFinancials.Tests
             var s0 = new FinSettings(); Check("the phone copy is off by default", s0.PhoneCopyFolder == null);
         }
 
+        // ================= 1.3: the phone outbox and expenses added on the phone (PhoneOutbox.cs, PhoneExpenses.cs)
+        static void OutboxTests()
+        {
+            var today = new DateTime(2026, 11, 21); var now = new DateTime(2026, 11, 21, 9, 30, 0);
+            var vault = "00112233445566778899aabbccddeeff"; var dev = "0123456789abcdef0123456789abcdef"; var dev2 = "abcdefabcdefabcdefabcdefabcdef01";
+            // ---- the file
+            var recs = new List<byte[]> { Encoding.UTF8.GetBytes("{\"a\":1}"), Encoding.UTF8.GetBytes("{\"b\":\"é\"}") };
+            var ob = PhoneOutbox.Build(vault, dev, 1764000000000L, recs);
+            var pp = PhoneOutbox.Parse(ob);
+            Check("outbox: HFOUTBOX 1 <length> <sha-256> header, round trip (vault, phone, time, records)", Encoding.ASCII.GetString(ob, 0, 11) == "HFOUTBOX 1 " && pp.Vault == vault && pp.Dev == dev && pp.At == 1764000000000L && pp.Records.Count == 2 && pp.Records[1].SequenceEqual(recs[1]));
+            Check("outbox: bytes after the body (a cloud app that doesn't truncate) are ignored", PhoneOutbox.Parse(ob.Concat(Encoding.ASCII.GetBytes("old bytes")).ToArray()).Records.Count == 2);
+            Func<byte[], string> badOf = b => { try { PhoneOutbox.Parse(b); return "parsed"; } catch (PhoneOutbox.Bad e) { return (e.Incomplete ? "incomplete:" : "bad:") + e.Message; } };
+            Check("outbox: cut off = still syncing (tried again later)", badOf(ob.Take(ob.Length - 5).ToArray()).StartsWith("incomplete") && badOf(ob.Take(6).ToArray()).StartsWith("incomplete") && badOf(new byte[0]).StartsWith("incomplete"));
+            var flipped = (byte[])ob.Clone(); flipped[flipped.Length - 3] ^= 1;
+            Check("outbox: a changed body = the hash doesn't match (not used)", badOf(flipped).StartsWith("incomplete"));
+            Check("outbox: something else isn't an outbox", badOf(Encoding.UTF8.GetBytes("HKOUTBOX 1 2 00\n{}")).StartsWith("bad") && badOf(File.Exists(Path.Combine(Fixtures, "us-bank.csv")) ? File.ReadAllBytes(Path.Combine(Fixtures, "us-bank.csv")) : Encoding.ASCII.GetBytes("Date,Amount\n")).StartsWith("bad"));
+            var v2 = Encoding.ASCII.GetBytes(Encoding.ASCII.GetString(ob).Replace("HFOUTBOX 1 ", "HFOUTBOX 2 "));
+            Check("outbox: a newer format says so", badOf(v2).Contains("newer"));
+            Check("outbox: a phone id that isn't 32 hex is refused", badOf(PhoneOutbox.Build(vault, "not-an-id", 1, null)).StartsWith("bad"));
+            Check("outbox: at most 500 records", badOf(PhoneOutbox.Build(vault, dev, 1, Enumerable.Repeat(recs[0], 501))).StartsWith("bad") && PhoneOutbox.Parse(PhoneOutbox.Build(vault, dev, 1, Enumerable.Repeat(recs[0], 500))).Records.Count == 500);
+            // ---- the folder: a waiting outbox, never over another file; conflict copies are read; other vaults left alone
+            var od = Path.Combine(TestDir, "outbox-folder"); Directory.CreateDirectory(od); var vid = Hex(vault);
+            var n1 = PhoneOutbox.EnsureFree(od, vid, true);
+            Check("outbox: the first one is 'Hallow Financials phone outbox.hfoutbox', waiting for a phone", n1 == "Hallow Financials phone outbox.hfoutbox" && PhoneOutbox.Parse(File.ReadAllBytes(Path.Combine(od, n1))).Dev == "");
+            Check("outbox: asking again gives the same waiting one", PhoneOutbox.EnsureFree(od, vid, true) == n1 && PhoneOutbox.EnsureFree(od, vid, false) == n1 && Directory.GetFiles(od).Length == 1);
+            File.WriteAllBytes(Path.Combine(od, n1), PhoneOutbox.Build(vault, dev, 5, null));
+            Check("outbox: once a phone has it, no new one is made by itself", PhoneOutbox.EnsureFree(od, vid, true) == null && Directory.GetFiles(od).Length == 1);
+            var n2 = PhoneOutbox.EnsureFree(od, vid, false);
+            Check("outbox: Another phone makes '... 2.hfoutbox' and leaves the first alone", n2 == "Hallow Financials phone outbox 2.hfoutbox" && PhoneOutbox.Parse(File.ReadAllBytes(Path.Combine(od, n1))).Dev == dev);
+            File.WriteAllBytes(Path.Combine(od, "Hallow Financials phone outbox (1).hfoutbox"), PhoneOutbox.Build(vault, dev, 6, null));
+            File.WriteAllBytes(Path.Combine(od, "Someone else.hfoutbox"), PhoneOutbox.Build("ffeeddccbbaa99887766554433221100", dev, 6, null));
+            File.WriteAllBytes(Path.Combine(od, "Half.hfoutbox"), ob.Take(40).ToArray());
+            var read = PhoneOutbox.Read(od, vault);
+            Check("outbox: Read finds every outbox - conflict copies too - and says which are usable", read.Count == 5 && read.Count(t => t.Item1.State == "ok") == 2 && read.Any(t => t.Item1.State == "waiting") && read.Any(t => t.Item1.State == "other vault" && t.Item2 == null) && read.Any(t => t.Item1.State == "incomplete"));
+            Check("outbox: a conflict copy isn't one of our names", !PhoneOutbox.IsOurName("Hallow Financials phone outbox (1).hfoutbox") && PhoneOutbox.IsOurName("Hallow Financials phone outbox 3.hfoutbox"));
+            // ---- records: sealed, bound to the vault, the phone, the number and the time
+            var key = Rng.Bytes(32);
+            Func<long, string, string, string, string, string, string, Dictionary<string, object>> E = (seq, amt, payee, acct, date, cat, note) => new Dictionary<string, object> { { "op", "add" }, { "id", (seq * 7919 + amt.Length).ToString("x32") }, { "amt", amt }, { "payee", payee }, { "cat", cat }, { "acct", acct }, { "date", date }, { "note", note }, { "phone", "Made-up phone" } };
+            var d = FakeHousehold.Make(today);
+            var chk = d.Accounts.First(a => a.Type == "checking"); var cc = d.Accounts.First(a => a.Type == "credit");
+            var closed = new Account { Name = "Made-up old account", Closed = true }; var inv = new Account { Name = "Made-up brokerage", Type = "investment" }; d.Accounts.Add(closed); d.Accounts.Add(inv);
+            var r1 = PhoneExpenses.Seal(key, vault, dev, 1, 1000, E(1, "-12.34", "Made-up food truck", chk.Id, "2026-11-20", "dining", "lunch with a made-up friend"));
+            var x1 = PhoneExpenses.Open(r1, key, vault, dev);
+            Check("record: seal and open (amount, payee, account, date, category, note, phone)", x1.Seq == 1 && x1.Amount == -12.34m && x1.Payee == "Made-up food truck" && x1.AccountId == chk.Id && x1.Date == "2026-11-20" && x1.Category == "dining" && x1.Note.StartsWith("lunch") && x1.Phone == "Made-up phone");
+            Check("record: nothing readable in it", !Encoding.UTF8.GetString(r1).Contains("food truck") && !Encoding.UTF8.GetString(r1).Contains("12.34"));
+            Check("record: the wrong key doesn't open it", Throws(() => PhoneExpenses.Open(r1, Rng.Bytes(32), vault, dev)));
+            Check("record: another phone's outbox can't carry it", Throws(() => PhoneExpenses.Open(r1, key, vault, dev2)));
+            Check("record: another vault can't take it", Throws(() => PhoneExpenses.Open(r1, key, "ffeeddccbbaa99887766554433221100", dev)));
+            var renum = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(r1).Replace("\"seq\":1", "\"seq\":2"));
+            var retime = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(r1).Replace("\"ts\":1000", "\"ts\":1001"));
+            Check("record: its number and time are sealed in (a changed number or time doesn't open)", Throws(() => PhoneExpenses.Open(renum, key, vault, dev)) && Throws(() => PhoneExpenses.Open(retime, key, vault, dev)));
+            Check("record: the outbox key comes from the phone key, one way (not the phone key, not the data key)", PhoneExpenses.Key(key, Hex(vault)).Length == 32 && !PhoneExpenses.Key(key, Hex(vault)).SequenceEqual(key));
+            // ---- merging
+            Func<IEnumerable<byte[]>, string, PhoneOutbox.Parsed> Box = (rs, dv) => PhoneOutbox.Parse(PhoneOutbox.Build(vault, dv, 1, rs));
+            int before = d.Txns.Count; var imports = d.Imports.Count;
+            var o1 = PhoneExpenses.Merge(d, key, vault, new[] { Box(new[] { r1 }, dev) }, today, now);
+            var added = d.Txns.FirstOrDefault(t => t.Description == "Made-up food truck");
+            Check("merge: a good expense is added (amount, date, account, category, note) and marked as from the phone", o1.Added == 1 && o1.Changed && d.Txns.Count == before + 1 && added != null && added.Amount == -12.34m && added.Date == "2026-11-20" && added.AccountId == chk.Id && added.Category == "dining" && added.Note.StartsWith("lunch") && PhoneExpenses.IsPhone(added));
+            Check("merge: it's an import of its own (PHONE, undoable from the import history)", d.Imports.Count == imports + 1 && d.Imports.Last().Kind == "phone" && d.Imports.Last().Added == 1 && added.ImportId == d.Imports.Last().Id && d.Imports.Last().AccountId == chk.Id);
+            var pd = d.Phones.FirstOrDefault(x => x.Dev == dev);
+            Check("merge: the phone is remembered with the number handled, its name and the result", pd != null && pd.Seq == 1 && pd.Name == "Made-up phone" && pd.Results.Count == 1 && pd.Results[0].State == "added" && pd.Results[0].TxnId == added.Id);
+            var o1b = PhoneExpenses.Merge(d, key, vault, new[] { Box(new[] { r1 }, dev), Box(new[] { r1 }, dev) }, today, now);
+            Check("merge: the same outbox again (and a conflict copy of it) adds nothing", o1b.Added == 0 && !o1b.Changed && d.Txns.Count == before + 1);
+            // refusals - each says why, and is answered (the phone stops waiting)
+            var bad = new[] {
+                Tuple.Create("12.00", chk.Id, "2026-11-20", "Made-up refund", "Only money spent"), Tuple.Create("-5.00", chk.Id, "2026-11-25", "Made-up future", "future"),
+                Tuple.Create("-5.00", closed.Id, "2026-11-20", "Made-up closed", "closed"), Tuple.Create("-5.00", inv.Id, "2026-11-20", "Made-up investment", "balance only"),
+                Tuple.Create("-5.00", "00000000000000000000000000000000", "2026-11-20", "Made-up gone", "isn't in your vault"), Tuple.Create("-5.00", chk.Id, "2026-11-20", "   ", "no payee"),
+                Tuple.Create("-5.001", chk.Id, "2026-11-20", "Made-up decimals", "two decimals"), Tuple.Create("-2000000", chk.Id, "2026-11-20", "Made-up huge", "too big"),
+                Tuple.Create("-5.00", chk.Id, "2024-01-01", "Made-up old", "two years"), Tuple.Create("abc", chk.Id, "2026-11-20", "Made-up words", "couldn't be read"),
+                Tuple.Create("-5.00", chk.Id, "21/11/2026", "Made-up date", "date couldn't") };
+            var brs = bad.Select((b, i) => PhoneExpenses.Seal(key, vault, dev, 2 + i, 2000 + i, E(2 + i, b.Item1, b.Item4, b.Item2, b.Item3, "", ""))).ToList();
+            var o2 = PhoneExpenses.Merge(d, key, vault, new[] { Box(brs, dev) }, today, now);
+            Check("merge: refused - money in, a future date, a closed or investment or unknown account, no payee, 3 decimals, too big, too old, not a number, a bad date", o2.Refused == bad.Length && o2.Added == 0 && d.Txns.Count == before + 1);
+            Check("merge: ... each with its reason", bad.Select((b, i) => pd.Results.First(r => r.Seq == 2 + i)).Zip(bad, (r, b) => r.State == "refused" && r.Why.Contains(b.Item5)).All(x => x), string.Join(" | ", pd.Results.Where(r => r.State == "refused").Select(r => r.Why)));
+            Check("merge: ... and all answered (the number handled moves on)", pd.Seq == 1 + bad.Length);
+            Check("merge: today's date and tomorrow's (time zones) are fine", PhoneExpenses.Validate(d, new PhoneExpenses.Expense { Op = "add", Id = dev, AmountText = "-1.00", Payee = "x", AccountId = chk.Id, Date = "2026-11-22" }, today) == null);
+            // an unknown category is left for your rules; a long payee is cut cleanly; a note is kept
+            long s = pd.Seq + 1;
+            var r3 = PhoneExpenses.Seal(key, vault, dev, s, 3000, E(s, "-15.49", "NETFLIX.COM", cc.Id, "2026-11-10", "no-such-category", ""));
+            var o3 = PhoneExpenses.Merge(d, key, vault, new[] { Box(new[] { r3 }, dev) }, today, now);
+            var nf = d.Txns.LastOrDefault(t => PhoneExpenses.IsPhone(t) && t.Description == "NETFLIX.COM");
+            Check("merge: an unknown category is left for your rules (the same rules as an import)", o3.Held + o3.Added == 1 && (nf == null || nf.Category != "no-such-category"));
+            // held: looks like a transaction already here (the bank's statement came first) - same account, same amount, within 3 days
+            var bankTxn = new Txn { AccountId = chk.Id, Date = "2026-11-18", Amount = -23.45m, Description = "SQ *MADE-UP DELI 0042", FitId = "BANK-1" }; d.Txns.Add(bankTxn);
+            s = pd.Seq + 1; var r4 = PhoneExpenses.Seal(key, vault, dev, s, 4000, E(s, "-23.45", "Deli", chk.Id, "2026-11-19", "dining", ""));
+            var o4 = PhoneExpenses.Merge(d, key, vault, new[] { Box(new[] { r4 }, dev) }, today, now);
+            var held = pd.Results.Last();
+            Check("merge: one that looks like a transaction already here is held, not added (with what it looks like)", o4.Held == 1 && o4.Added == 0 && held.State == "held" && held.DuplicateOf == bankTxn.Id && held.Why.Contains("SQ *MADE-UP DELI"));
+            Check("held: Add anyway adds it (an import of its own)", PhoneExpenses.AddAnyway(d, held, now) && held.State == "added" && d.Txns.Any(t => t.Id == held.TxnId && t.Description == "Deli") && d.Imports.Last().Kind == "phone");
+            Check("held: only a held one can be added anyway", !PhoneExpenses.AddAnyway(d, held, now));
+            s = pd.Seq + 1; var r5 = PhoneExpenses.Seal(key, vault, dev, s, 5000, E(s, "-23.45", "Deli again", chk.Id, "2026-11-17", "dining", ""));
+            PhoneExpenses.Merge(d, key, vault, new[] { Box(new[] { r5 }, dev) }, today, now); var held2 = pd.Results.Last();
+            Check("held: Dismiss leaves it out", held2.State == "held" && PhoneExpenses.Dismiss(held2) && held2.State == "dismissed" && !d.Txns.Any(t => t.Description == "Deli again"));
+            // two of the same on the phone are two expenses
+            s = pd.Seq + 1;
+            var c1 = PhoneExpenses.Seal(key, vault, dev, s, 6000, E(s, "-3.20", "Made-up coffee", cc.Id, "2026-11-21", "dining", ""));
+            var c2 = PhoneExpenses.Seal(key, vault, dev, s + 1, 6001, E(s + 1, "-3.20", "Made-up coffee", cc.Id, "2026-11-21", "dining", ""));
+            var o6 = PhoneExpenses.Merge(d, key, vault, new[] { Box(new[] { c1, c2 }, dev) }, today, now);
+            Check("merge: two coffees typed on the phone are two coffees", o6.Added == 2 && d.Txns.Count(t => t.Description == "Made-up coffee") == 2);
+            // undo one, and undo the whole import
+            var coffee = pd.Results.First(r => r.Payee == "Made-up coffee");
+            Check("undo: one expense from the phone is removed and reads as undone", PhoneExpenses.Undo(d, coffee) && d.Txns.Count(t => t.Description == "Made-up coffee") == 1 && PhoneExpenses.StateOf(d, coffee) == "undone");
+            var other = pd.Results.Last(r => r.Payee == "Made-up coffee");
+            Importer.Undo(d, d.Txns.First(t => t.Id == other.TxnId).ImportId);
+            Check("undo: undoing the import from the history also reads as undone", PhoneExpenses.StateOf(d, other) == "undone" && !d.Txns.Any(t => t.Description == "Made-up coffee"));
+            // records that don't open: never used and never answered (their numbers aren't trusted)
+            var seqNow = pd.Seq;
+            var forged = PhoneExpenses.Seal(Rng.Bytes(32), vault, dev, 999, 1, E(999, "-1.00", "Made-up forged", chk.Id, "2026-11-20", "", ""));
+            var o7 = PhoneExpenses.Merge(d, key, vault, new[] { Box(new[] { forged, Encoding.UTF8.GetBytes("{\"v\":1}") }, dev) }, today, now);
+            Check("merge: a record that doesn't open isn't used and doesn't move the number handled on", o7.Bad == 2 && !o7.Changed && pd.Seq == seqNow && !d.Txns.Any(t => t.Description == "Made-up forged"));
+            Check("merge: an outbox for another vault, or one still waiting for a phone, is skipped", !PhoneExpenses.Merge(d, key, vault, new[] { PhoneOutbox.Parse(PhoneOutbox.Build("ffeeddccbbaa99887766554433221100", dev, 1, new[] { r1 })), Box(null, "") }, today, now).Changed);
+            // a second phone has its own numbers
+            var q1 = PhoneExpenses.Seal(key, vault, dev2, 1, 7000, E(1, "-9.99", "Made-up bookshop", cc.Id, "2026-11-21", "shopping", ""));
+            var o8 = PhoneExpenses.Merge(d, key, vault, new[] { Box(new[] { q1 }, dev2) }, today, now);
+            Check("merge: a second phone counts from 1 on its own", o8.Added == 1 && d.Phones.Count == 2 && d.Phones.First(x => x.Dev == dev2).Seq == 1 && pd.Seq == seqNow);
+            // what the phone copy tells the phone
+            var pay = PhoneCopy.Payload(d, today, now); var pjson = J(PhoneCopy.Json(pay));
+            var phones = L(pjson["phones"]); var mine = phones.First(x => (string)x["dev"] == dev);
+            Check("phone copy: per phone, the number handled and each result (added / held / refused / dismissed / undone)", phones.Count == 2 && Convert.ToInt64(mine["seq"]) == pd.Seq
+                && new[] { "added", "refused", "dismissed", "undone" }.All(st => L(mine["results"]).Any(r => (string)r["state"] == st)));
+            Check("phone copy: a refused one says why", L(mine["results"]).Any(r => (string)r["state"] == "refused" && ((string)r["why"]).Contains("closed")));
+            Check("phone copy: transactions added on the phone are marked (and only those)", L(pjson["txns"]).Count(t => t.ContainsKey("ph")) == d.Txns.Count(PhoneExpenses.IsPhone) && L(pjson["txns"]).Any(t => (string)t["desc"] == "Made-up food truck" && t.ContainsKey("ph")));
+            // the bank's statement later brings the same purchase: it's recognised as the phone's (account + amount + 3 days), not added twice
+            var later = new List<Incoming> { new Incoming { Date = "2026-11-21", Amount = -12.34m, Description = "MADE UP TRUCK FOODS 0099", FitId = "BANK-77" }, new Incoming { Date = "2026-11-21", Amount = -12.34m, Description = "ANOTHER MADE-UP SHOP", FitId = "BANK-78" } };
+            Dedup.Mark(d, chk.Id, later);
+            Check("import: the bank's later row for an expense added on the phone is a duplicate; a second purchase of the same amount still comes in", later[0].Duplicate && later[0].DuplicateOf == added.Id && !later[1].Duplicate);
+            Check("import: a phone id says nothing about the bank's ids", !Dedup.Distinct("phone:abc", "BANK-77") && !Dedup.Distinct("BANK-77", "phone:abc") && Dedup.Distinct("BANK-1", "BANK-2"));
+            // the vault keeps it all; an older vault (no phones yet) loads fine
+            var copy = d.Clone();
+            Check("vault: phones and their results survive a save (and the vault's own copy)", copy.Phones.Count == 2 && copy.Phones.First(x => x.Dev == dev).Results.Count == pd.Results.Count);
+            var oldJson = "{\"Format\":1,\"HomeCurrency\":\"USD\"}"; var ser = new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(FinData));
+            FinData oldD; using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(oldJson))) oldD = (FinData)ser.ReadObject(ms); oldD.Fix();
+            Check("vault: one from 1.2 (no phones) loads with an empty list", oldD.Phones != null && oldD.Phones.Count == 0);
+        }
+
         // ================= the family pipe and status of a test copy (headless, its own test folder and pipe name)
         static void PipeTests()
         {
@@ -685,6 +821,29 @@ namespace HallowFinancials.Tests
                 long w1 = 0; for (int i = 0; i < 40 && w1 <= w0; i++) { Thread.Sleep(250); try { w1 = PhoneCopy.Open(File.ReadAllBytes(pfile), A("test password only"), null).Written; } catch { } }
                 Check("1.2: ... with a newer written time", w1 > w0, w0 + " -> " + w1);
                 Check("unlock again for the rest", Family.Send("Financials", "test-unlock test password only", 30000) == "ok");
+                // 1.3: an expense from a (made-up) phone, end to end: the waiting outbox, a sealed record, the merge, the answer in the next phone copy
+                var obx = Path.Combine(pdir, PhoneOutbox.NameFor(1));
+                for (int i = 0; i < 40 && !File.Exists(obx); i++) Thread.Sleep(250);
+                PhoneOutbox.Parsed waitingBox = null; try { waitingBox = PhoneOutbox.Parse(File.ReadAllBytes(obx)); } catch { }
+                Check("1.3: an outbox waiting for a phone is made next to the phone copy", waitingBox != null && waitingBox.Dev == "" && waitingBox.Records.Count == 0);
+                byte[] ppk = null; string pvault = null, pacct = null;
+                for (int i = 0; i < 20 && ppk == null; i++) { try { var pb = File.ReadAllBytes(pfile); ppk = PhoneCopy.PhoneKeyOf(pb, A("test password only"), null); var pj = J(PhoneCopy.OpenWithKey(pb, ppk).Json); pacct = (string)L(pj["accounts"]).First(a => (string)a["type"] == "checking")["id"]; } catch { ppk = null; Thread.Sleep(250); } }
+                if (ppk != null && waitingBox != null)
+                {
+                    pvault = waitingBox.Vault; var pdev = "fedcba9876543210fedcba9876543210";
+                    var prec = PhoneExpenses.Seal(PhoneExpenses.Key(ppk, Hex(pvault)), pvault, pdev, 1, 1764000000000L, new Dictionary<string, object> { { "op", "add" }, { "id", "11112222333344445555666677778888" }, { "amt", "-12.34" },
+                        { "payee", "MADE-UP PHONE LUNCH" }, { "cat", "dining" }, { "acct", pacct }, { "date", Dates.Str(DateTime.Today) }, { "note", "" }, { "phone", "Made-up phone" } });
+                    var claimed = PhoneOutbox.Build(pvault, pdev, 1764000000000L, new[] { prec }); File.WriteAllBytes(obx, claimed);
+                    Check("1.3: test-outbox reads it now", Family.Send("Financials", "test-outbox", 3000) == "ok");
+                    string got = null; for (int i = 0; i < 60 && got == null; i++) { Thread.Sleep(250); try { var j2 = PhoneCopy.OpenWithKey(File.ReadAllBytes(pfile), ppk).Json; if (j2.Contains("MADE-UP PHONE LUNCH") && j2.Contains("\"phones\"")) got = j2; } catch { } }
+                    Check("1.3: the expense is added and the next phone copy has it (marked as from the phone) and answers record 1", got != null && L(J(got)["txns"]).Any(t => (string)t["desc"] == "MADE-UP PHONE LUNCH" && t.ContainsKey("ph"))
+                        && L(J(got)["phones"]).Any(x => (string)x["dev"] == pdev && Convert.ToInt64(x["seq"]) == 1 && L(x["results"]).Any(r => (string)r["state"] == "added")));
+                    Check("1.3: the PC never rewrites an outbox a phone has claimed", File.ReadAllBytes(obx).SequenceEqual(claimed));
+                    Check("1.3: test-outbox again: nothing added twice", Family.Send("Financials", "test-outbox", 3000) == "ok");
+                    Thread.Sleep(2500); string again = null; try { again = PhoneCopy.OpenWithKey(File.ReadAllBytes(pfile), ppk).Json; } catch { }
+                    Check("1.3: ... still one", again != null && L(J(again)["txns"]).Count(t => (string)t["desc"] == "MADE-UP PHONE LUNCH") == 1);
+                }
+                else Check("1.3: the phone key comes from the phone copy", false);
                 Check("1.2: test-phone with nothing turns it off again", Family.Send("Financials", "test-phone", 3000) == "ok");
                 var st = Family.Send("Financials", "status", 5000);
                 Check("status: unlocked, a vault, bills due soon counted, last import date", st != null && st.Contains("\"locked\":false") && st.Contains("\"vault\":true") && st.Contains("\"billsDueSoon\":") && st.Contains("\"lastImport\":\"" + DateTime.Today.AddDays(-2).ToString("yyyy-MM-dd")), st);

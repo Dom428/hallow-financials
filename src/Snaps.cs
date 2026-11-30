@@ -1,7 +1,9 @@
 ﻿// Hallow Financials - "--snap <folder>": every page rendered off-screen with the made-up household (FakeHousehold - never real data,
 // never the real vault), in dark and in light ("-light"). Nothing is saved, nothing is sent, no window is shown.
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 
 namespace HallowFinancials
@@ -44,6 +46,19 @@ namespace HallowFinancials
             // 1.2: Settings > Phone copy, off and on (a made-up folder - nothing is written in this mode)
             MainWindow.SnapPhoneFolder = null; w.Show("settings"); Snap.Save(w, F("settings-phone-off"), 1300, 0);
             MainWindow.SnapPhoneFolder = @"C:\Users\Example\OneDrive\Hallow Financials"; w.Show("settings"); Snap.Save(w, F("settings-phone-on"), 1300, 0); Snap.Save(w, F("settings-phone-on-narrow"), 1040, 0);
+            // 1.3: expenses from the phone - made-up results (added, held, refused) and outboxes, in Settings and in Transactions
+            var ph = new PhoneDevice { Dev = "0123456789abcdef0123456789abcdef", Name = "Example Phone", Seq = 4, Seen = DateTime.Now.AddMinutes(-3).ToString("s") };
+            var cash = sd.Accounts.FirstOrDefault(a => a.Type == "cash") ?? a0; var card = sd.Accounts.FirstOrDefault(a => a.Type == "credit") ?? a0;
+            Func<int, string, decimal, Account, string, string, PhoneResult> R = (seq, payee, amt, acct, cat, note) => new PhoneResult { Seq = seq, Id = seq.ToString("x32"), When = DateTime.Now.AddMinutes(-10 + seq).ToString("s"), Date = Dates.Str(today.AddDays(seq - 4)), Payee = payee, Amount = amt, AccountId = acct.Id, Category = cat, Note = note };
+            var r1 = R(1, "Farmers market", -18.50m, cash, "groceries", "Apples and bread"); var r2 = R(2, "Corner Cafe", -4.75m, card, "dining", "");
+            var r3 = R(3, "Parking", -6m, card, "transport", ""); r3.State = "held"; r3.Why = "Looks like CITY PARKING 0042 on " + Dates.Nice(Dates.Str(today.AddDays(-1)));
+            var r4 = R(4, "Book fair", -12m, a0, "shopping", ""); r4.State = "refused"; r4.Why = "The date is in the future.";
+            foreach (var rr in new[] { r1, r2 }) { var t = new Txn { AccountId = rr.AccountId, Date = rr.Date, Amount = rr.Amount, Description = rr.Payee, Note = rr.Note, Category = rr.Category, CatSource = "manual", FitId = PhoneExpenses.FitPrefix + rr.Id, ImportId = "snap-phone" }; sd.Txns.Add(t); rr.TxnId = t.Id; rr.State = "added"; }
+            ph.Results.AddRange(new[] { r1, r2, r3, r4 }); sd.Phones.Add(ph);
+            MainWindow.SnapOutbox = new List<PhoneOutbox.Status> { new PhoneOutbox.Status { File = PhoneOutbox.NameFor(1), Dev = ph.Dev, State = "ok", Records = 2, Seqs = new List<long> { 4, 5 } }, new PhoneOutbox.Status { File = PhoneOutbox.NameFor(2), State = "waiting" } };
+            w.Show("settings"); Snap.Save(w, F("settings-phone-expenses"), 1300, 0); Snap.Save(w, F("settings-phone-expenses-narrow"), 1040, 0);
+            w.Show("transactions"); Snap.Save(w, F("transactions-phone"), 1300, 860); Snap.Save(w, F("transactions-phone-narrow"), 1040, 700);
+            sd.Txns.RemoveAll(t => t.ImportId == "snap-phone"); sd.Phones.Clear(); MainWindow.SnapOutbox = null;
             MainWindow.SnapPhoneFolder = null;
             // an empty vault (first run)
             c.V = Vault.Pretend(FinData.NewDefault()); w.Show("overview"); Snap.Save(w, F("overview-empty"), 1300, 820);

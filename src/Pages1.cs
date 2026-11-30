@@ -198,6 +198,7 @@ namespace HallowFinancials
                 var tt = t; var a = d.AccountById(t.AccountId);
                 var desc = new StackPanel(); desc.Children.Add(new TextBlock { Text = t.Description, TextTrimming = TextTrimming.CharacterEllipsis });
                 var subtxt = (t.Memo.Length > 0 ? t.Memo : "") + (t.IsTransfer ? (t.Memo.Length > 0 ? " \u00B7 " : "") + "transfer between your accounts" : "");
+                if (PhoneExpenses.IsPhone(t)) subtxt = "added on your phone" + (t.Note.Length > 0 ? " \u00B7 " + t.Note : "") + (subtxt.Length > 0 ? " \u00B7 " + subtxt : "");   // 1.3 (undo: Settings > Phone copy)
                 if (subtxt.Length > 0) desc.Children.Add(Ui.Muted(subtxt, 10.5));
                 var cat = W.Pick(W.CategoryOptions(d), t.Category, v => ChangeCategory(tt, v), 170); cat.Padding = new Thickness(8, 3, 8, 3);
                 if (t.CatSource == "learned" || t.CatSource == "rule") cat.ToolTip = "Set by a " + (t.CatSource == "learned" ? "learned " : "") + "rule - pick another to change it";

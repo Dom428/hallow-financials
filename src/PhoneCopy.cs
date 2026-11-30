@@ -21,6 +21,9 @@
 // What's inside is only what the phone shows: accounts (name, type, currency, balance, bank, last 4 digits), categories, transactions
 // (date, amount, description, category - no memo, no FITID, no import ids), budgets, bills, subscriptions found, net worth by month and
 // the home currency. Never the bank connection (SimpleFIN's access address), rules, CSV layouts, import history or anything else.
+// 1.3 (still payload format 1 - older phones ignore what they don't know): "ph": true on transactions added on the phone, and "phones": per
+// phone, the highest expense number this PC handled and what happened to each one (added / held / refused / dismissed / undone) - so the
+// phone stops showing them as waiting (PhoneExpenses.cs).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -108,9 +111,13 @@ namespace HallowFinancials
             var cats = d.Categories.Select(c => (object)new Dictionary<string, object> { { "id", c.Id }, { "name", c.Name }, { "kind", c.Kind }, { "icon", c.Icon } }).ToList();
             var known = new HashSet<string>(d.Accounts.Select(a => a.Id));
             var all = d.Txns.Where(t => known.Contains(t.AccountId) && Dates.Parse(t.Date) != DateTime.MinValue).OrderByDescending(t => t.Date, StringComparer.Ordinal).ToList();
-            var txns = all.Take(MaxTxns).Select(t => (object)new Dictionary<string, object> {
-                { "id", t.Id }, { "a", t.AccountId }, { "d", t.Date }, { "amt", Num(t.Amount) }, { "desc", t.Description }, { "cat", t.Category ?? "" },
-                { "tr", t.IsTransfer }, { "s", countable.Contains(t) }, { "in", income.Contains(t) } }).ToList();
+            var txns = all.Take(MaxTxns).Select(t =>
+            {
+                var x = new Dictionary<string, object> { { "id", t.Id }, { "a", t.AccountId }, { "d", t.Date }, { "amt", Num(t.Amount) }, { "desc", t.Description }, { "cat", t.Category ?? "" },
+                    { "tr", t.IsTransfer }, { "s", countable.Contains(t) }, { "in", income.Contains(t) } };
+                if (PhoneExpenses.IsPhone(t)) x["ph"] = true;   // 1.3: added on the phone
+                return (object)x;
+            }).ToList();
             var budgets = d.Budgets.Select(b => (object)new Dictionary<string, object> { { "cat", b.Category }, { "monthly", Num(b.Monthly) }, { "rollover", b.Rollover }, { "since", b.Since ?? "" } }).ToList();
             var bills = d.Bills.Select(b => (object)new Dictionary<string, object> {
                 { "id", b.Id }, { "name", b.Name }, { "amount", b.Amount.HasValue ? Num(b.Amount.Value) : null }, { "currency", string.IsNullOrEmpty(b.Currency) ? d.HomeCurrency : b.Currency.ToUpperInvariant() },
@@ -124,7 +131,8 @@ namespace HallowFinancials
                 { "format", PayloadFormat }, { "app", "Hallow Financials " + Program.Version }, { "written", now.ToString("yyyy-MM-ddTHH:mm:ss", Inv) }, { "today", Iso(today) },
                 { "home", (d.HomeCurrency ?? "USD").ToUpperInvariant() }, { "accounts", accounts }, { "categories", cats }, { "txns", txns }, { "txnsLeftOut", Math.Max(0, all.Count - MaxTxns) },
                 { "oldest", all.Count == 0 ? "" : all[Math.Min(all.Count, MaxTxns) - 1].Date },
-                { "budgets", budgets }, { "bills", bills }, { "subs", subs }, { "netWorth", worth } };
+                { "budgets", budgets }, { "bills", bills }, { "subs", subs }, { "netWorth", worth },
+                { "phones", PhoneExpenses.ForPhone(d) } };   // 1.3: what happened to the expenses each phone sent (it stops showing them as waiting)
         }
         public static string Json(object o) { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 16 }.Serialize(o); }
 
@@ -139,6 +147,14 @@ namespace HallowFinancials
             byte[] key = null; try { key = Key(dk, vid); return Decrypt(file, key); } finally { Gcm.Wipe(dk); Gcm.Wipe(key); }
         }
         public static Opened OpenWithKey(byte[] file, byte[] phoneKey) { return Decrypt(file, phoneKey); }
+        // 1.3 (tests and the cross tests): the phone key a phone gets from this file with the master password + Secret Key
+        public static byte[] PhoneKeyOf(byte[] file, byte[] password, byte[] secretKey)
+        {
+            int p; var vid = ParseHeader(file, out p);
+            var keyHeader = new byte[p - 10 - 8]; Buffer.BlockCopy(file, 10, keyHeader, 0, keyHeader.Length);
+            var dk = Vault.UnwrapKeyHeader(keyHeader, password, secretKey);
+            try { var k = Key(dk, vid); Decrypt(file, k); return k; } finally { Gcm.Wipe(dk); }
+        }
         // -> the vault id; p = where the written time starts
         static byte[] ParseHeader(byte[] file, out int p)
         {

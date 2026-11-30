@@ -317,6 +317,68 @@ namespace HallowFinancials
             r.Children.Add(Ui.Btn("Choose a different folder...", () => { if (!Snap.On) PickPhoneFolder(); }));
             pc.Children.Add(r);
             pc.Children.Add(Ui.Muted("On the phone: Hallow Financials for Android > Pick the phone copy (in the OneDrive app, this folder), then your master password and your Secret Key once (Security > Show Secret Key above) - after that, your fingerprint.", 11.5, 0));
+            PhoneExpensesPart(pc);
+        }
+
+        // ================= 1.3: Settings > Phone copy > Expenses from your phone (PhoneOutbox.cs, PhoneExpenses.cs)
+        public static List<PhoneOutbox.Status> SnapOutbox;   // --snap: made-up outboxes, never a real folder
+        void PhoneExpensesPart(StackPanel pc)
+        {
+            var d = c.D; if (d == null) return;
+            pc.Children.Add(new Border { Height = 14 });
+            pc.Children.Add(Ui.Caps("Expenses from your phone")); pc.Children.Add(new Border { Height = 6 });
+            pc.Children.Add(Ui.Muted("Expenses you add in Hallow Financials for Android come through an outbox file next to the phone copy (sealed - only your vault's key opens them). They're checked and added here while the vault is unlocked - nothing is ever paid or moved - and each one can be undone.", 11.5, 8));
+            var seen = (Snap.On ? SnapOutbox : c.OutboxSeen) ?? new List<PhoneOutbox.Status>();
+            var ours = seen.Where(s => s.State != "other vault").ToList();
+            if (ours.Count == 0) pc.Children.Add(Ui.Muted("An outbox for your phone is made next to the phone copy the next time it's written.", 11.5, 4));
+            foreach (var s in ours)
+            {
+                var pd = d.Phones.FirstOrDefault(x => x.Dev == s.Dev);
+                int waiting = s.Seqs.Count(q => pd == null || q > pd.Seq);
+                string line = s.State == "waiting" ? "waiting for a phone to pick it (Hallow Financials for Android > Settings > Outbox file)"
+                    : s.State == "ok" ? "used by " + (pd != null && pd.Name.Length > 0 ? pd.Name : "a phone") + (waiting > 0 ? " - " + waiting + " waiting" : " - nothing waiting")
+                    : s.State == "incomplete" ? "still syncing - read again in a minute" : "damaged or from a newer Hallow Financials for Android - left alone";
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3) };
+                var ic = Icons.Make(s.State == "ok" ? "link" : s.State == "waiting" ? "circle-info" : "triangle-exclamation", 11, Ui.R(s.State == "ok" || s.State == "waiting" ? "Muted" : "Amber")); ic.Margin = new Thickness(0, 0, 8, 0); ic.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(ic);
+                row.Children.Add(new TextBlock { Text = s.File + " - " + line, FontSize = 12, Foreground = Ui.R("TextSoft"), TextWrapping = TextWrapping.Wrap });
+                pc.Children.Add(row);
+            }
+            if (!Snap.On && c.OutboxBad > 0) pc.Children.Add(Ui.T(c.OutboxBad + (c.OutboxBad == 1 ? " record" : " records") + " in an outbox couldn't be opened - left alone (not added, not answered).", 11.5, false, Ui.R("Amber"), 2));
+            var br = new WrapPanel { Margin = new Thickness(0, 6, 0, 4) };
+            br.Children.Add(Ui.Ghost("Check now", () => { if (Snap.On) return; c.CheckPhoneOutbox(e => { Say(e ?? "Nothing new from your phone."); BuildPage(); }); }));
+            br.Children.Add(Ui.Ghost("Another phone...", () =>
+            {
+                if (Snap.On) return;
+                var n = c.NewOutbox(); Say(n == null ? "Couldn't make an outbox in the phone copy folder." : "\"" + n + "\" is waiting in the phone copy folder - pick it on the other phone (Settings > Outbox file).");
+                c.CheckPhoneOutbox(null); BuildPage();
+            }));
+            pc.Children.Add(br);
+            // what came in: held ones first (they wait for you), then the newest
+            var all = PhoneExpenses.All(d).OrderByDescending(t => t.Item2.State == "held").ThenByDescending(t => t.Item2.When, StringComparer.Ordinal).ThenByDescending(t => t.Item2.Seq).Take(8).ToList();
+            if (all.Count == 0) { pc.Children.Add(Ui.Muted("Nothing from your phone yet.", 11.5, 0)); return; }
+            var rows = new List<UIElement[]>();
+            foreach (var t in all)
+            {
+                var r = t.Item2; var st = PhoneExpenses.StateOf(d, r); var a = d.AccountById(r.AccountId);
+                var desc = new StackPanel(); desc.Children.Add(new TextBlock { Text = r.Payee, TextTrimming = TextTrimming.CharacterEllipsis });
+                string sub, brush;
+                switch (st)
+                {
+                    case "added": sub = "Added"; brush = "Green"; break;
+                    case "held": sub = "Held: " + r.Why + " - add it anyway?"; brush = "Amber"; break;
+                    case "refused": sub = "Not added: " + r.Why; brush = "Red"; break;
+                    case "dismissed": sub = "Dismissed"; brush = "Muted"; break;
+                    default: sub = "Undone"; brush = "Muted"; break;
+                }
+                desc.Children.Add(new TextBlock { Text = (a == null ? "" : a.Name + " · ") + sub, FontSize = 10.5, Foreground = Ui.R(brush), TextTrimming = TextTrimming.CharacterEllipsis });
+                var acts = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                Func<string, string, Button> B = (label, what) => { var b = Ui.Ghost(label, () => { if (Snap.On) return; if (what == "undo" && !Dialogs.Confirm(this, "Undo " + r.Payee + "?", "The transaction added from your phone is removed from your vault (the phone is told on the next phone copy).", "Undo", true)) return; var e = c.PhoneResultAction(r, what); Say(e ?? (what == "undo" ? "Removed." : what == "add" ? "Added." : "Dismissed.")); BuildPage(); }); b.Padding = new Thickness(8, 2, 8, 2); return b; };
+                if (st == "added") acts.Children.Add(B("Undo", "undo"));
+                if (st == "held") { acts.Children.Add(B("Add anyway", "add")); acts.Children.Add(B("Dismiss", "dismiss")); }
+                rows.Add(new UIElement[] { W.Cell(Dates.Nice(r.Date), "Muted", true), desc, W.MoneyText(r.Amount, a == null ? d.HomeCurrency : a.Currency), acts });
+            }
+            var tbl = W.Table(new double[] { 100, 0, 100, 250 }, new[] { "Date", "From your phone", "Amount", "" }, rows); tbl.Margin = new Thickness(0, 2, 0, 0);
+            pc.Children.Add(tbl);
         }
         static string Ago(DateTime t)
         {

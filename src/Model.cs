@@ -175,6 +175,7 @@ namespace HallowFinancials
         [DataMember] public List<string> NoLearn = new List<string>();          // merchants you said "just this one" to
         [DataMember] public SimpleFinState SimpleFin;
         [DataMember] public bool ForecastEveryday = true;                       // the forecast includes average everyday spending
+        [DataMember] public List<PhoneDevice> Phones = new List<PhoneDevice>(); // 1.3: phones that send expenses, and what happened to them (PhoneExpenses.cs)
 
         public void Fix()
         {
@@ -182,6 +183,7 @@ namespace HallowFinancials
             if (Rules == null) Rules = new List<Rule>(); if (Bills == null) Bills = new List<Bill>(); if (Budgets == null) Budgets = new List<Budget>();
             if (Mappings == null) Mappings = new List<CsvMapping>(); if (Imports == null) Imports = new List<ImportRecord>();
             if (CancelledSubs == null) CancelledSubs = new List<string>(); if (IgnoredSubs == null) IgnoredSubs = new List<string>(); if (NoLearn == null) NoLearn = new List<string>();
+            if (Phones == null) Phones = new List<PhoneDevice>();
             if (string.IsNullOrEmpty(HomeCurrency)) HomeCurrency = "USD";
             foreach (var d in Categorizer.DefaultCategories()) if (!Categories.Any(c => c.Id == d.Id)) Categories.Add(d);
         }

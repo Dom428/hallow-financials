@@ -8,6 +8,13 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.3
+- Expenses added on your phone (Hallow Financials for Android 1.2 > Add expense) come in by themselves:
+  they arrive sealed through "Hallow Financials phone outbox.hfoutbox" next to the phone copy, are
+  checked and added while the vault is unlocked ("added on your phone", undoable), or held when they
+  look like a transaction already here (Add anyway / Dismiss). Settings > Phone copy lists them.
+  Nothing is ever paid or moved.
+
 WHAT'S NEW IN 1.2
 - A phone copy for Hallow Financials for Android (read only): Settings > Phone copy > pick a folder
   your phone can reach (your OneDrive folder). "Hallow Financials phone copy.hkfin" is rewritten a

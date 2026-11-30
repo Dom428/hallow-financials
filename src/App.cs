@@ -20,14 +20,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Hallow Financials")]
 [assembly: AssemblyProduct("Hallow Financials")]
 [assembly: AssemblyDescription("Private personal finance on your PC")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace HallowFinancials
 {
     public static class Program
     {
-        public const string Version = "1.2";
+        public const string Version = "1.3";
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
 
         [STAThread]
@@ -174,6 +174,7 @@ namespace HallowFinancials
             Crash.Secrets = SimpleFin.Secrets(v.Data.SimpleFin == null ? null : v.Data.SimpleFin.AccessUrl);
             Bills.Roll(D, Today); RefreshSchedule();
             PhoneCopySoon();   // 1.2: today's bills and balances for the phone
+            CheckPhoneOutbox(null);   // 1.3: expenses the phone sent while this was locked
             Fire();
         }
         public void Lock(string why)
@@ -196,7 +197,7 @@ namespace HallowFinancials
         {
             if (D == null || SnapMode) return;
             S.Upcoming = Bills.Schedule(D, Today);
-            var newest = D.Imports.Select(i => i.When).Where(w => !string.IsNullOrEmpty(w)).OrderBy(w => w).LastOrDefault();
+            var newest = D.Imports.Where(i => i.Kind != "phone").Select(i => i.When).Where(w => !string.IsNullOrEmpty(w)).OrderBy(w => w).LastOrDefault();   // 1.3: expenses from the phone aren't a statement
             S.LastImport = newest == null ? null : newest.Substring(0, Math.Min(10, newest.Length));
             S.Save();
         }
@@ -221,11 +222,11 @@ namespace HallowFinancials
             byte[] bytes;
             try { bytes = PhoneCopy.Build(V, Today, DateTime.Now); }
             catch (Exception e) { Log("phone copy failed: " + e.GetType().Name); if (done != null) done("Couldn't make the phone copy: " + e.Message); return; }
-            var folder = S.PhoneCopyFolder; PhoneCopyBusy = true;
+            var folder = S.PhoneCopyFolder; PhoneCopyBusy = true; var vid = V.VaultId;
             new Thread(() =>
             {
                 string err = null;
-                try { PhoneCopy.Write(folder, bytes); }
+                try { PhoneCopy.Write(folder, bytes); try { PhoneOutbox.EnsureFree(folder, vid, true); } catch { } }   // 1.3: and an outbox waiting for a phone, if there's none yet
                 catch (Exception e) { err = e is IOException || e is UnauthorizedAccessException ? "Couldn't write the phone copy: " + e.Message : "Couldn't write the phone copy."; }
                 ui.BeginInvoke(new Action(() =>
                 {
@@ -241,6 +242,66 @@ namespace HallowFinancials
             S.PhoneCopyFolder = string.IsNullOrWhiteSpace(folder) ? null : folder; S.PhoneCopyProblem = null; if (S.PhoneCopyFolder == null) S.PhoneCopyWritten = null;
             S.Save(); Log(S.PhoneCopyFolder == null ? "phone copy off" : "phone copy on");
             if (S.PhoneCopyFolder == null && phoneTimer != null) phoneTimer.Stop();
+            OutboxSeen = new List<PhoneOutbox.Status>(); OutboxBad = 0;
+        }
+        // ---------------- 1.3: expenses from the phone (PhoneOutbox.cs, PhoneExpenses.cs) - the outbox files in the phone copy folder are read
+        // on unlock, every minute while unlocked, and on Check now; new records are merged here (only ever adding), then the vault is saved,
+        // which writes a new phone copy that tells the phone what happened.
+        DispatcherTimer outboxTimer; public bool OutboxBusy; public int OutboxBad; public string OutboxChecked;
+        public List<PhoneOutbox.Status> OutboxSeen = new List<PhoneOutbox.Status>();
+        public void CheckPhoneOutbox(Action<string> done)
+        {
+            if (SnapMode || !PhoneCopyOn || V == null) { if (done != null) done(V == null ? "Unlock first." : "The phone copy is off."); return; }
+            if (outboxTimer == null) { outboxTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) }; outboxTimer.Tick += (s, e) => { if (V != null && PhoneCopyOn && !OutboxBusy) CheckPhoneOutbox(null); }; outboxTimer.Start(); }
+            if (OutboxBusy) { if (done != null) done(null); return; }
+            var folder = S.PhoneCopyFolder; var vid = V.VaultId; var hex = PhoneOutbox.Hex(vid); OutboxBusy = true;
+            new Thread(() =>
+            {
+                List<Tuple<PhoneOutbox.Status, PhoneOutbox.Parsed>> found;
+                try { PhoneOutbox.EnsureFree(folder, vid, true); found = PhoneOutbox.Read(folder, hex); } catch { found = new List<Tuple<PhoneOutbox.Status, PhoneOutbox.Parsed>>(); }
+                ui.BeginInvoke(new Action(() =>
+                {
+                    OutboxBusy = false; OutboxSeen = found.Select(t => t.Item1).ToList(); OutboxChecked = DateTime.Now.ToString("s");
+                    string msg = null;
+                    if (V != null && S.PhoneCopyFolder == folder && V.VaultId.SequenceEqual(vid))
+                    {
+                        var dk = V.DataKeyCopy(); byte[] key = null; PhoneExpenses.Outcome r;
+                        try { key = PhoneExpenses.KeyFromDataKey(dk, vid); r = PhoneExpenses.Merge(D, key, hex, found.Select(t => t.Item2), Today, DateTime.Now); }
+                        finally { Gcm.Wipe(dk); Gcm.Wipe(key); }
+                        OutboxBad = r.Bad;
+                        if (r.Changed)
+                        {
+                            Log("phone expenses: " + r.Added + " added, " + r.Held + " held, " + r.Refused + " refused");
+                            msg = PhoneSaid(r); var e = Save(); if (e != null) msg = e;
+                            if (done == null && msg != null) { if (main != null) Say(msg); else if (r.Added + r.Held > 0) Notify("Expenses from your phone", msg); }
+                        }
+                    }
+                    if (done != null) done(msg); else if (main != null) main.Refresh();
+                }));
+            }) { IsBackground = true, Name = "phone outbox" }.Start();
+        }
+        // counts only (it may become a notification)
+        static string PhoneSaid(PhoneExpenses.Outcome r)
+        {
+            var parts = new List<string>();
+            if (r.Added > 0) parts.Add(r.Added + (r.Added == 1 ? " expense" : " expenses") + " from your phone added");
+            if (r.Held > 0) parts.Add(r.Held + " held - " + (r.Held == 1 ? "it looks" : "they look") + " like one already here");
+            if (r.Refused > 0) parts.Add(r.Refused + " couldn't be added");
+            return parts.Count == 0 ? null : string.Join("; ", parts) + ". Settings > Phone copy shows them (and can undo).";
+        }
+        // Settings > Phone copy: one result (Undo / Add anyway / Dismiss), then saved like any change
+        public string PhoneResultAction(PhoneResult r, string what)
+        {
+            if (V == null) return "Unlock first.";
+            bool ok = what == "undo" ? PhoneExpenses.Undo(D, r) : what == "add" ? PhoneExpenses.AddAnyway(D, r, DateTime.Now) : what == "dismiss" && PhoneExpenses.Dismiss(r);
+            if (!ok) return "That one has changed in the meantime.";
+            return Save();
+        }
+        // "Another phone": a new empty outbox for a second phone (the first one keeps its own)
+        public string NewOutbox()
+        {
+            if (V == null || !PhoneCopyOn) return null;
+            try { return PhoneOutbox.EnsureFree(S.PhoneCopyFolder, V.VaultId, false); } catch { return null; }
         }
         public string ShowSecretKey() { if (V == null) return null; var k = V.CurrentSecretKey(); if (k == null) return null; try { return SecretKey.Format(k); } finally { Gcm.Wipe(k); } }
         public string SetHello(bool on)
@@ -513,6 +574,7 @@ namespace HallowFinancials
                     }
                 case "test-phone": SetPhoneCopyFolder(arg.Length == 0 ? null : arg); PhoneCopySoon(); return "ok";   // 1.2: the phone copy into a test folder
                 case "test-save": return Save() ?? "ok";
+                case "test-outbox": CheckPhoneOutbox(null); return "ok";   // 1.3: read the outboxes in the test folder now
                 case "test-lock": Lock("test"); return "ok " + Locked;
                 case "test-unlock":
                     {

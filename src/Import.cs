@@ -304,8 +304,9 @@ namespace HallowFinancials
                 if (hit == null)
                 {
                     var rd = Dates.Parse(r.Date);
+                    // 1.3: an expense added on the phone matches on account + amount + 3 days alone (what you typed rarely reads like the bank's text)
                     hit = existing.Where(t => !used.Contains(t.Id) && t.Amount == r.Amount && Math.Abs((t.When - rd).TotalDays) <= 3
-                                            && !Distinct(t.FitId, r.FitId) && Similar(t.Description, r.Description) >= 0.5)
+                                            && !Distinct(t.FitId, r.FitId) && (PhoneExpenses.IsPhone(t) || Similar(t.Description, r.Description) >= 0.5))
                         .OrderBy(t => Math.Abs((t.When - rd).TotalDays)).ThenByDescending(t => Similar(t.Description, r.Description)).FirstOrDefault();
                 }
                 if (hit != null) { r.Duplicate = true; r.DuplicateOf = hit.Id; used.Add(hit.Id); n++; }
@@ -317,6 +318,7 @@ namespace HallowFinancials
         public static bool Distinct(string a, string b)
         {
             if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a == b) return false;
+            if (a.StartsWith(PhoneExpenses.FitPrefix) || b.StartsWith(PhoneExpenses.FitPrefix)) return false;   // 1.3: a phone expense's id says nothing about the bank's
             return a.StartsWith("sfin:") == b.StartsWith("sfin:");
         }
         // 0..1: how alike two bank descriptions are (the merchant names, then their words)

@@ -7,6 +7,14 @@ Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts
 website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
 never pays anything and never tells you what to buy or sell. Light and dark mode.
 
+**New in 1.3:** **expenses added on your phone** come in by themselves. Hallow Financials for Android 1.2's **Add expense** (amount, payee,
+category, account, date, note) writes a sealed record into `Hallow Financials phone outbox.hfoutbox`, which this PC makes next to the phone copy.
+While the vault is unlocked it reads the outbox (every minute and on unlock), checks each expense and adds it - marked **added on your phone**,
+as an import of its own you can undo - or **holds** one that looks like a transaction already here (same account and amount within 3 days)
+for you to **Add anyway** or **Dismiss**. Settings > Phone copy > *Expenses from your phone* lists them with **Undo**; the next phone copy
+tells the phone what happened. When your bank's statement later brings the same purchase, it's recognised and not added twice. Nothing is
+ever paid or moved; only your vault's key opens the records.
+
 **New in 1.2:** a **phone copy** for **Hallow Financials for Android** (read only). Settings > Phone copy > pick a folder your phone can
 reach - your OneDrive folder - and Hallow Financials writes `Hallow Financials phone copy.hkfin` there a few seconds after each change
 (off until you turn it on). It holds only what the phone shows - accounts and balances, transactions, budgets, bills, subscriptions and
@@ -71,7 +79,8 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
   rewritten a few seconds after each change. The file is `"HFPHONE\0"`, the vault's own key header (KDF, salt, vault id, Secret Key id,
   master wrap) and the written time, then AES-256-GCM (header as associated data) of the gzip'd contents under
   HKDF-SHA256(data key, vault id, "HallowFinancials phone copy v1") - so it opens only with your master password and Secret Key, and
-  the phone's key can't open the vault itself.
+  the phone's key can't open the vault itself. **1.3:** expenses the phone adds come back through one outbox file per phone next to it (sealed under a key
+  derived from the phone key; this PC never rewrites a phone's outbox) and are checked, de-duplicated and added here - undoable - while unlocked.
 - **Export**: your transactions as **CSV** (spreadsheet formulas neutralised), or the whole vault as an **encrypted backup** under a
   password you pick (Argon2id + AES-256-GCM) that **Restore** opens on any PC with just that password.
 
@@ -90,7 +99,7 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 - Give **investment advice**: it shows your own numbers and trends; it never recommends buying or selling anything. Investment
   accounts are balance only.
 - **Send your data anywhere.** The only network use is the optional SimpleFIN sync you set up and the update check on GitHub. The
-  phone copy (1.2, off unless you turn it on) is only written, encrypted, into the folder you pick.
+  phone copy (1.2, off unless you turn it on) is only written, encrypted, into the folder you pick. 1.3 reads the phone's sealed outbox from that same folder - nothing else.
 
 ## Install
 
@@ -122,11 +131,11 @@ Windows' own C# compiler (.NET Framework 4.8), nothing to install:
 .\build.ps1 -Tests   # + tests\FinancialsTests.exe
 ```
 
-`tests\FinancialsTests.exe` runs ~265 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
+`tests\FinancialsTests.exe` runs ~317 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
 HKDF vectors, the vault file (wrong password, tampering, nonces, the Secret Key, backups, Windows Hello via a stub), CSV mapping
 (US, European, no header), OFX / QFX in four bank styles, duplicates, transfers, rules and learning, recurring charges on
 synthetic histories, budgets, the forecast, net worth, bills, the Gamer view, SimpleFIN claim + sync against a local stand-in,
-light-mode contrast, the phone copy (field by field against the PC's own numbers, wrong password / Secret Key, tampered, cut-off and other-format files, a password change, the folder write, the debounced write and the write on lock), and the family pipe of a headless test copy. `HallowFinancials.exe --snap <folder>` renders every page in
+light-mode contrast, the phone copy (field by field against the PC's own numbers, wrong password / Secret Key, tampered, cut-off and other-format files, a password change, the folder write, the debounced write and the write on lock), the phone outbox and expenses from the phone (the file format, half-synced and conflict copies, sealed records, every check, held / add anyway / dismiss, undo, the answers in the phone copy, the bank's later row as a duplicate, and an expense end to end through a test copy), and the family pipe of a headless test copy. `HallowFinancials.exe --snap <folder>` renders every page in
 dark and light with the made-up household, off-screen.
 
 Icons: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0).

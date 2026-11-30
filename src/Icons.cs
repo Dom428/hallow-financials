@@ -25,7 +25,7 @@ namespace HallowFinancials
             { "Copy", "copy" }, { "I've saved it - continue", "check" }, { "Always", "check" }, { "Just this one", "xmark" }, { "Run rules again", "arrows-rotate" },
             { "Mark cancelled", "ban" }, { "Hide", "eye-slash" }, { "Not cancelled", "rotate-left" }, { "Make a bill", "calendar-days" }, { "Not a subscription", "eye-slash" }, { "Show them again", "eye" },
             { "Set up", "link" }, { "Sync now", "cloud-arrow-down" }, { "Forget bank connection", "link-slash" }, { "Export transactions (CSV)...", "file-export" }, { "Save encrypted backup...", "lock" },
-            { "Restore from backup...", "rotate-left" }, { "Write it now", "cloud-arrow-down" }, { "Choose a different folder...", "folder-open" }, { "Change master password", "key" }, { "Show Secret Key (Emergency Kit)", "eye" }, { "Hide Secret Key", "eye-slash" }, { "Restore", "rotate-left" },
+            { "Restore from backup...", "rotate-left" }, { "Write it now", "cloud-arrow-down" }, { "Check now", "arrows-rotate" }, { "Another phone...", "plus" }, { "Add anyway", "plus" }, { "Dismiss", "xmark" }, { "Choose a different folder...", "folder-open" }, { "Change master password", "key" }, { "Show Secret Key (Emergency Kit)", "eye" }, { "Hide Secret Key", "eye-slash" }, { "Restore", "rotate-left" },
         };
         static readonly string[][] Prefixes = { new[] { "Update to", "download" }, new[] { "Import ", "file-import" } };
         public static string ForLabel(string label)
