@@ -59,6 +59,20 @@ namespace HallowFinancials
             w.Show("settings"); Snap.Save(w, F("settings-phone-expenses"), 1300, 0); Snap.Save(w, F("settings-phone-expenses-narrow"), 1040, 0);
             w.Show("transactions"); Snap.Save(w, F("transactions-phone"), 1300, 860); Snap.Save(w, F("transactions-phone-narrow"), 1040, 700);
             sd.Txns.RemoveAll(t => t.ImportId == "snap-phone"); sd.Phones.Clear(); MainWindow.SnapOutbox = null;
+            // 1.4: Settings > Off-PC backup (made-up drive ID and NAS name - nothing is looked at or written in this mode): not set up while the
+            // phone copy is the only copy outside the PC, a USB drive that's fine, waiting for it, due, a NAS that failed; Change sync folder's note
+            var S = c.S; var now = DateTime.Now;
+            Action<string> Off = n => { w.ShowBackup(); Snap.Save(w, F("settings-offsite-" + n), 1300, 0); Snap.Save(w, F("settings-offsite-" + n + "-narrow"), 1040, 0); };
+            S.OffsiteKind = null; S.OffsiteOn = false; Off("setup");
+            S.OffsiteKind = "usb"; S.OffsiteVolume = "1A2B-3C4D"; S.OffsitePath = ""; S.OffsiteOn = true; S.OffsiteKeep = 10; S.OffsiteSince = now.AddDays(-20).ToString("s");
+            S.OffsiteLast = now.AddHours(-2).ToString("s"); c.OffsiteReachable = true; Off("usb");
+            S.OffsiteLast = now.AddDays(-3).ToString("s"); c.OffsiteReachable = false; Off("waiting");
+            S.OffsiteLast = now.AddDays(-34).ToString("s"); Off("due");
+            S.OffsiteKind = "nas"; S.OffsiteVolume = null; S.OffsitePath = @"\\nas.example\family\backups"; S.OffsiteLast = now.AddDays(-2).ToString("s"); S.OffsiteFailed = true; c.OffsiteReachable = true;
+            S.OffsiteProblem = "Couldn't write the backup: there isn't enough space on the disk."; Off("failed");
+            S.OffsiteKind = null; S.OffsiteOn = false; S.OffsiteLast = null; S.OffsiteFailed = false; S.OffsiteProblem = null; c.OffsiteReachable = null;
+            MainWindow.SnapOldPhoneFolder = @"C:\Users\Example\Dropbox\Hallow Financials"; w.Show("settings"); Snap.Save(w, F("settings-phone-moved"), 1300, 0); Snap.Save(w, F("settings-phone-moved-narrow"), 1040, 0);
+            MainWindow.SnapOldPhoneFolder = null;
             MainWindow.SnapPhoneFolder = null;
             // an empty vault (first run)
             c.V = Vault.Pretend(FinData.NewDefault()); w.Show("overview"); Snap.Save(w, F("overview-empty"), 1300, 820);

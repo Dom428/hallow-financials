@@ -1,4 +1,4 @@
-﻿// Hallow Financials - private personal finance on your PC: an encrypted vault (master password + Secret Key, like Hallow Keys),
+// Hallow Financials - private personal finance on your PC: an encrypted vault (master password + Secret Key, like Hallow Keys),
 // accounts, CSV / OFX / QFX import with duplicate checks, categories that learn, insights, a subscription finder, bill reminders,
 // budgets, net worth, a cash-flow ESTIMATE and a Gamer view. Optional SimpleFIN Bridge sync is the only thing that ever goes online
 // (besides the update check). It never asks for or keeps bank passwords, never moves money and never gives investment advice.
@@ -20,14 +20,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Hallow Financials")]
 [assembly: AssemblyProduct("Hallow Financials")]
 [assembly: AssemblyDescription("Private personal finance on your PC")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace HallowFinancials
 {
     public static class Program
     {
-        public const string Version = "1.3";
+        public const string Version = "1.4";
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
 
         [STAThread]
@@ -71,7 +71,7 @@ namespace HallowFinancials
     }
 
     // the app: the vault (open only while unlocked), tray icon, family pipe, auto-lock, bill reminders, updates
-    public class Controller
+    public partial class Controller
     {
         public readonly FinSettings S = FinSettings.Load();
         public readonly bool SnapMode;
@@ -118,6 +118,7 @@ namespace HallowFinancials
                 }
                 ui.BeginInvoke(new Action(ShowCrashNotice), DispatcherPriority.ApplicationIdle);
             }
+            StartOffsite();   // 1.4: off-PC backup (Offsite.cs)
             WriteStatus();
             var st = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) }; st.Tick += (s, e) => WriteStatus(); st.Start();
             if (!trayOnly && !FinSettings.Headless) ShowMain(null);
@@ -242,6 +243,7 @@ namespace HallowFinancials
             S.PhoneCopyFolder = string.IsNullOrWhiteSpace(folder) ? null : folder; S.PhoneCopyProblem = null; if (S.PhoneCopyFolder == null) S.PhoneCopyWritten = null;
             S.Save(); Log(S.PhoneCopyFolder == null ? "phone copy off" : "phone copy on");
             if (S.PhoneCopyFolder == null && phoneTimer != null) phoneTimer.Stop();
+            if (S.PhoneCopyFolder == null) { S.PhoneCopyOld = null; S.PhoneCopyOldUntil = null; S.PhoneCopyMoved = null; S.Save(); }   // 1.4
             OutboxSeen = new List<PhoneOutbox.Status>(); OutboxBad = 0;
         }
         // ---------------- 1.3: expenses from the phone (PhoneOutbox.cs, PhoneExpenses.cs) - the outbox files in the phone copy folder are read
@@ -254,14 +256,15 @@ namespace HallowFinancials
             if (SnapMode || !PhoneCopyOn || V == null) { if (done != null) done(V == null ? "Unlock first." : "The phone copy is off."); return; }
             if (outboxTimer == null) { outboxTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) }; outboxTimer.Tick += (s, e) => { if (V != null && PhoneCopyOn && !OutboxBusy) CheckPhoneOutbox(null); }; outboxTimer.Start(); }
             if (OutboxBusy) { if (done != null) done(null); return; }
-            var folder = S.PhoneCopyFolder; var vid = V.VaultId; var hex = PhoneOutbox.Hex(vid); OutboxBusy = true;
+            var folder = S.PhoneCopyFolder; var vid = V.VaultId; var hex = PhoneOutbox.Hex(vid); OutboxBusy = true; var old = OldPhoneFolder();
             new Thread(() =>
             {
-                List<Tuple<PhoneOutbox.Status, PhoneOutbox.Parsed>> found;
+                List<Tuple<PhoneOutbox.Status, PhoneOutbox.Parsed>> found, before = new List<Tuple<PhoneOutbox.Status, PhoneOutbox.Parsed>>();
                 try { PhoneOutbox.EnsureFree(folder, vid, true); found = PhoneOutbox.Read(folder, hex); } catch { found = new List<Tuple<PhoneOutbox.Status, PhoneOutbox.Parsed>>(); }
+                if (old != null) try { before = PhoneOutbox.Read(old, hex).Where(t => t.Item2 != null).ToList(); } catch { }   // 1.4: the folder before Change sync folder - read only
                 ui.BeginInvoke(new Action(() =>
                 {
-                    OutboxBusy = false; OutboxSeen = found.Select(t => t.Item1).ToList(); OutboxChecked = DateTime.Now.ToString("s");
+                    OutboxBusy = false; OutboxSeen = found.Select(t => t.Item1).ToList(); OutboxChecked = DateTime.Now.ToString("s"); found = found.Concat(before).ToList();
                     string msg = null;
                     if (V != null && S.PhoneCopyFolder == folder && V.VaultId.SequenceEqual(vid))
                     {
@@ -510,6 +513,7 @@ namespace HallowFinancials
             d["reminders"] = S.Reminders; d["autoLockMinutes"] = S.AutoLockMinutes; d["hello"] = S.UseHello && Hello.Enabled;
             d["look"] = Program.Light ? "light" : "dark"; d["startsWithWindows"] = StartsWithWindows();
             d["lastCrash"] = Crash.LastTime() == null ? null : Family.Time(Crash.LastTime().Value);
+            d["offsite"] = Offsite.Status(S, OffsiteReachable, PhoneCopyOn, DateTime.Now);   // 1.4: the off-PC backup contract (no paths or names)
             if (FinSettings.TestDir != null) { lock (log) d["log"] = log.ToArray(); d["notifications"] = Notifications; }
             return d;
         }
@@ -521,7 +525,8 @@ namespace HallowFinancials
             {
                 case "ping": return "ok " + Family.Json(new Dictionary<string, object> { { "app", "Financials" }, { "version", Program.Version } });
                 case "status": { var d = OnUiValue(() => StatusData(true)); if (d == null) return "error no answer in time"; Family.WriteStatus(Family.Json(d)); return "ok " + Family.Json(d); }
-                case "open": return OnUi(() => { var p = arg.Length > 0 ? MainWindow.PageId(arg) : null; if (arg.Length > 0 && p == null) return "error no page called " + arg; ShowMain(p); return "ok"; });
+                case "open": if (arg.Trim().ToLowerInvariant() == "backup") return OnUi(() => { ShowMain("settings"); if (main != null) main.ShowBackup(); return "ok"; });   // 1.4: Hub's family checkup
+                    return OnUi(() => { var p = arg.Length > 0 ? MainWindow.PageId(arg) : null; if (arg.Length > 0 && p == null) return "error no page called " + arg; ShowMain(p); return "ok"; });
                 case "menu": return OnUi(() => "ok " + Family.Json(new Dictionary<string, object> { { "app", "Financials" }, { "items", MenuItems() } }));
                 case "invoke": return OnUi(() => Invoke(arg));
                 case "lock": return OnUi(() => { Lock("pipe"); return "ok"; });
@@ -576,6 +581,17 @@ namespace HallowFinancials
                 case "test-save": return Save() ?? "ok";
                 case "test-outbox": CheckPhoneOutbox(null); return "ok";   // 1.3: read the outboxes in the test folder now
                 case "test-lock": Lock("test"); return "ok " + Locked;
+                // 1.4: off-PC backup with stand-in drives (temp folders) - never the real devices
+                case "test-drives": lock (Offsite.TestDrives) { Offsite.TestDrives.Clear(); foreach (var p in arg.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries)) { var eq = p.IndexOf('='); Offsite.TestDrives.Add(new Offsite.Drive { Id = p.Substring(0, eq), Root = p.Substring(eq + 1) }); } } return "ok";
+                case "test-arrive": DeviceArrived(); return "ok";   // what the hidden window does when Windows says a drive arrived
+                case "test-tick": OffsiteTick(false, null); return "ok";
+                case "test-offsite":
+                    {
+                        var a = arg.Split(new[] { ' ' }, 2);
+                        if (a[0] == "none") SetOffsite(null, null, null); else if (a[0] == "usb") SetOffsite("usb", "", a[1]); else SetOffsite(a[0], a[1], null);
+                        OffsiteTick(true, null); return "ok";
+                    }
+                case "test-offsite-age": { S.OffsiteLast = DateTime.Now.AddDays(-int.Parse(arg)).ToString("s"); S.OffsiteLastTry = S.OffsiteLast; S.OffsiteReminded = null; S.Save(); OffsiteTick(false, null); return "ok"; }
                 case "test-unlock":
                     {
                         try { Opened(Vault.Open(FinSettings.VaultPath, Encoding.UTF8.GetBytes(arg)), "test"); return "ok"; } catch (VaultException e) { return "error " + e.Message; }

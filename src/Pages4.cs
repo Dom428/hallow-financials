@@ -1,4 +1,4 @@
-﻿// Hallow Financials pages: Net worth, the Cash-flow forecast (an estimate), the Gamer view, Categories & rules, and Settings.
+// Hallow Financials pages: Net worth, the Cash-flow forecast (an estimate), the Gamer view, Categories & rules, and Settings.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -223,6 +223,8 @@ namespace HallowFinancials
             kr.Children.Add(Ui.Btn(showKey ? "Hide Secret Key" : "Show Secret Key (Emergency Kit)", () => { showKey = !showKey; BuildPage(); }));
             sec.Children.Add(kr);
             if (showKey) { var k = Snap.On ? "HF-EXAMPL-E2KEY3-NOTRE4-AL5678-ABCD9Z" : c.ShowSecretKey(); var tb = new TextBox { Text = k ?? "(this PC doesn't keep it)", IsReadOnly = true, Style = Ui.S("Field"), Width = 420, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) }; sec.Children.Add(tb); }
+            // 1.4: off-PC backup (Offsite.cs)
+            OffsiteCard(Card("Off-PC backup"));
             // 1.2: the phone copy for Hallow Financials for Android
             PhoneCopyCard(Card("Phone copy"));
             // reminders + money
@@ -287,6 +289,103 @@ namespace HallowFinancials
             return Wrap(sp);
         }
 
+        // ================= 1.4: Settings > Off-PC backup (Offsite.cs) - also what "open backup" (Hub's family checkup) shows
+        bool toBackup;
+        public void ShowBackup() { toBackup = true; Show("settings"); }
+        void OffsiteCard(StackPanel oc)
+        {
+            if (toBackup) { toBackup = false; oc.Loaded += (s, e) => oc.BringIntoView(); }
+            var S = c.S; var now = DateTime.Now;
+            var state = Offsite.State(S, c.OffsiteReachable, now);
+            oc.Children.Add(Ui.Muted("Copies of your encrypted vault, exactly as it's stored - they open only with your master password and Secret Key - on a USB drive, a NAS or network folder, or any folder you pick. They're made by themselves whenever that place can be reached (a USB drive moments after you plug it in), each one is read back and checked, and the newest " + S.OffsiteKeep + " are kept.", 11.5, 8));
+            if (!Offsite.IsOn(S) && (Snap.On ? SnapPhoneFolder != null : c.PhoneCopyOn)) oc.Children.Add(W.Note("Your only copy outside this PC is the phone copy in your sync folder, and it only has what the phone shows. An off-PC backup keeps the whole vault.", "Amber", "AmberBg", "triangle-exclamation"));
+            if (S.OffsiteKind == null)
+            {
+                var pr = new WrapPanel { Margin = new Thickness(0, 2, 0, 4) };
+                pr.Children.Add(Ui.Btn("A USB drive...", () => PickOffsite(true), true));
+                pr.Children.Add(Ui.Btn("A NAS, network or other folder...", () => PickOffsite(false)));
+                oc.Children.Add(pr);
+                oc.Children.Add(Ui.Muted("A USB drive is recognised by its own ID, whatever drive letter Windows gives it. Off until you pick a place.", 11.5, 0));
+                return;
+            }
+            oc.Children.Add(Ui.Switch("Back up off this PC automatically", S.OffsiteOn, v => { if (Snap.On) return; c.SetOffsiteOn(v); if (v) c.BackUpNow(m => { Say(m ?? "Backed up off this PC."); BuildPage(); }); else Say("Automatic off-PC backups are off. The copies already made stay where they are."); BuildPage(); }));
+            // where, and how it's going
+            var where = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var place = S.OffsiteKind == "usb" ? "USB drive " + S.OffsiteVolume + " (any drive letter): \\" + Path.Combine(S.OffsitePath ?? "", Offsite.FolderName)
+                : Offsite.Describe(S.OffsiteKind) + ": " + Path.Combine(S.OffsitePath ?? "", Offsite.FolderName);
+            var wr = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3) };
+            var wi = Icons.Make(S.OffsiteKind == "usb" ? "floppy-disk" : S.OffsiteKind == "nas" ? "link" : "folder-open", 12, Ui.R("Muted")); wi.Margin = new Thickness(0, 0, 8, 0); wi.VerticalAlignment = VerticalAlignment.Center; wr.Children.Add(wi);
+            wr.Children.Add(new TextBlock { Text = place, FontSize = 12, Foreground = Ui.R("TextSoft"), TextWrapping = TextWrapping.Wrap });
+            where.Children.Add(wr);
+            var last = Offsite.When(S.OffsiteLast); string line, brush = "Muted";
+            if (c.OffsiteBusy) line = "Backing up...";
+            else switch (state)
+                {
+                    case "failed": line = "The last backup didn't work: " + (S.OffsiteProblem ?? "unknown problem") + " It's tried again within the hour."; brush = "Red"; break;
+                    case "due": line = (last == null ? "No off-PC backup yet" : "Last backed up " + (int)(now - last.Value).TotalDays + " days ago") + " - it's due. " + (S.OffsiteKind == "usb" ? "Plug in the backup drive" : "Check that the folder can be reached") + " and it backs up by itself."; brush = "Amber"; break;
+                    case "waiting": line = (c.OffsiteReachable == false ? (S.OffsiteKind == "usb" ? "Waiting for the drive - plug it in and it backs up by itself." : "Waiting - the folder can't be reached right now; it backs up by itself when it can.") : "Waiting for the first backup.") + (last == null ? "" : " Last backed up " + Ago(last.Value) + "."); break;
+                    case "off": line = "Off" + (last == null ? "." : " - last backed up " + Ago(last.Value) + "."); break;
+                    default: line = "Last backed up " + Ago(last.Value) + " and checked."; brush = "Green"; break;
+                }
+            where.Children.Add(Ui.T(line, 11.5, false, Ui.R(brush), 2));
+            oc.Children.Add(where);
+            var kr = W.Labeled("Keep the newest", W.Pick(Offsite.KeepChoices.Select(n => new[] { n.ToString(), n + " backups" }).ToList(), S.OffsiteKeep.ToString(), v => { if (Snap.On) return; S.OffsiteKeep = int.Parse(v); S.Save(); BuildPage(); }, 140));
+            kr.Margin = new Thickness(0, 8, 0, 6); oc.Children.Add(kr);
+            var r = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            r.Children.Add(Ui.Btn("Back up now", () => { if (Snap.On) return; c.BackUpNow(m => { Say(m ?? "Backed up off this PC."); BuildPage(); }); BuildPage(); }, true));
+            var change = Ui.Ghost("Change where...", null);
+            change.Click += (s, e) =>
+            {
+                var m = new ContextMenu { PlacementTarget = change, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                Func<string, Action, MenuItem> mi = (label, a) => { var x = new MenuItem { Header = label }; x.Click += (s2, e2) => a(); return x; };
+                m.Items.Add(mi("A USB drive...", () => PickOffsite(true)));
+                m.Items.Add(mi("A NAS, network or other folder...", () => PickOffsite(false)));
+                m.Items.Add(new Separator());
+                m.Items.Add(mi("Stop and forget this place", () => { if (Snap.On) return; c.SetOffsite(null, null, null); Say("Off-PC backup is off. The copies already made stay where they are."); BuildPage(); }));
+                m.IsOpen = true;
+            };
+            r.Children.Add(change);
+            r.Children.Add(Ui.Ghost("Restore from a backup...", RestoreFromBackup));
+            oc.Children.Add(r);
+        }
+        void PickOffsite(bool usb)
+        {
+            if (Snap.On) return;
+            using (var dlg = new System.Windows.Forms.FolderBrowserDialog { ShowNewFolderButton = true, Description = usb ? "Pick your backup USB drive (or a folder on it). Hallow Financials puts its backups in a \"" + Offsite.FolderName + "\" folder there." : "Pick the NAS, network or other folder for the backups. Hallow Financials puts them in a \"" + Offsite.FolderName + "\" folder there." })
+            {
+                if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrEmpty(dlg.SelectedPath)) return;
+                var p = dlg.SelectedPath;
+                if (usb)
+                {
+                    string rel, err; var id = Offsite.UsbFor(p, out rel, out err);
+                    if (id == null) { Dialogs.Info(this, "That isn't a USB drive", err); return; }
+                    c.SetOffsite("usb", rel, id);
+                }
+                else
+                {
+                    var kind = Offsite.KindOf(p);
+                    if (kind == "folder" && string.Equals(Path.GetPathRoot(Path.GetFullPath(p)), Path.GetPathRoot(Path.GetFullPath(FinSettings.Dir)), StringComparison.OrdinalIgnoreCase)
+                        && !Dialogs.Confirm(this, "That folder is on this PC's own drive", "A copy there won't help if this PC is lost or its drive fails. Use it anyway?", "Use it", false)) return;
+                    c.SetOffsite(kind, p, null);
+                }
+            }
+            c.BackUpNow(m => { Say(m ?? "Backed up off this PC."); BuildPage(); });
+            BuildPage();
+        }
+        // a copy of this vault made earlier (off-PC, daily, or kept before a restore): replaces what's here after a question; what's here now is kept first
+        void RestoreFromBackup()
+        {
+            if (Snap.On) return;
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Restore from a backup", Filter = "Hallow Financials vault backups|*.hfvault|All files|*.*" };
+            var dir = c.OffsiteDir() ?? Path.Combine(FinSettings.Dir, "backups");
+            try { if (Directory.Exists(dir)) dlg.InitialDirectory = dir; } catch { }
+            if (dlg.ShowDialog(this) != true) return;
+            var file = dlg.FileName; var made = Offsite.MadeAt(file);
+            if (!Dialogs.Confirm(this, "Replace everything with this backup" + (made == DateTime.MinValue ? "?" : " from " + made.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture) + "?"),
+                "Your accounts, transactions, rules, bills and budgets go back to how they were then. What you have now is kept first as a copy in the backups folder (\"before-restore\"), so you can go back with Restore from a backup.", "Restore", true)) return;
+            c.RestoreCopy(file, e => { if (e == null) ResetPageState(); Say(e ?? "Restored from the backup. What you had before is kept in the backups folder."); BuildPage(); });
+        }
+
         // ================= 1.2: Settings > Phone copy (PhoneCopy.cs)
         public static string SnapPhoneFolder;   // --snap: a made-up folder, never a real one
         void PhoneCopyCard(StackPanel pc)
@@ -314,8 +413,17 @@ namespace HallowFinancials
             pc.Children.Add(where);
             var r = new WrapPanel { Margin = new Thickness(0, 8, 0, 6) };
             r.Children.Add(Ui.Btn("Write it now", () => { if (Snap.On) return; c.WritePhoneCopy(e => { Say(e ?? "Phone copy written."); BuildPage(); }); BuildPage(); }));
-            r.Children.Add(Ui.Btn("Choose a different folder...", () => { if (!Snap.On) PickPhoneFolder(); }));
+            r.Children.Add(Ui.Btn("Change sync folder...", () => { if (!Snap.On) ChangeSyncFolder(); }));   // 1.4: copies, checks, then switches (was "Choose a different folder")
             pc.Children.Add(r);
+            // 1.4: after Change sync folder - what to do on the phone, until you say it's done (or 30 days pass)
+            var old = Snap.On ? SnapOldPhoneFolder : c.OldPhoneFolder();
+            if (old != null)
+            {
+                var moved = Snap.On ? DateTime.Now.AddHours(-1) : (Offsite.When(c.S.PhoneCopyMoved) ?? DateTime.Now);
+                pc.Children.Add(W.Note("Moved here " + Ago(moved) + ". On your phone, in Hallow Financials for Android: Settings > Pick the phone copy, then Settings > Outbox file - choose both again in this folder. Until then the phone shows the old copy; expenses it sends to the old folder are still read here for 30 days. The old folder is left as it was - delete its files yourself once the phone uses the new ones."));
+                var dn = Ui.Ghost("Done on the phone", () => { if (Snap.On) return; c.ForgetOldPhoneFolder(); Say("The old folder isn't read any more (it's left as it was)."); BuildPage(); }); dn.Margin = new Thickness(-10, -4, 0, 8); dn.HorizontalAlignment = HorizontalAlignment.Left;
+                pc.Children.Add(dn);
+            }
             pc.Children.Add(Ui.Muted("On the phone: Hallow Financials for Android > Pick the phone copy (in the OneDrive app, this folder), then your master password and your Secret Key once (Security > Show Secret Key above) - after that, your fingerprint.", 11.5, 0));
             PhoneExpensesPart(pc);
         }
@@ -384,6 +492,24 @@ namespace HallowFinancials
         {
             var m = (DateTime.Now - t).TotalMinutes;
             return m < 1 ? "just now" : m < 60 ? (int)m + " min ago" : m < 24 * 60 ? (int)(m / 60) + " h ago" : t.ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+        }
+        public static string SnapOldPhoneFolder;   // --snap: a made-up old folder
+        // 1.4: Change sync folder - copy the phone copy and its outboxes, check them, switch, then say what to do on the phone
+        void ChangeSyncFolder()
+        {
+            using (var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "The new sync folder: the phone copy and its outbox are copied there and checked first. The old folder is left as it was.", ShowNewFolderButton = true })
+            {
+                var od = Environment.GetEnvironmentVariable("OneDrive"); if (!string.IsNullOrEmpty(od) && Directory.Exists(od)) dlg.SelectedPath = od;
+                if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrEmpty(dlg.SelectedPath)) return;
+                var to = dlg.SelectedPath;
+                c.MovePhoneCopy(to, e =>
+                {
+                    if (e != null) { Say(e); Dialogs.Info(this, "The sync folder wasn't changed", e); BuildPage(); return; }
+                    Say("The phone copy is in the new folder now.");
+                    Dialogs.Info(this, "Now pick the new files on your phone", "The phone copy and its outbox were copied to the new folder and checked, and Hallow Financials uses that folder from now on. The old folder is left as it was.\n\nOn your phone, in Hallow Financials for Android:\n1. Settings > Pick the phone copy - choose \"" + PhoneCopy.FileName + "\" in the new folder.\n2. Settings > Outbox file - choose \"" + PhoneOutbox.NameFor(1) + "\" there (or the one your phone used).\n\nUntil then expenses the phone sends to the old folder are still read here for 30 days.");
+                    BuildPage();
+                });
+            }
         }
         bool PickPhoneFolder()
         {

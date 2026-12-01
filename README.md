@@ -7,6 +7,16 @@ Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts
 website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
 never pays anything and never tells you what to buy or sell. Light and dark mode.
 
+**New in 1.4:** **off-PC backup**. Settings > Off-PC backup > pick **a USB drive** (recognised by its own volume ID, whatever drive letter
+it gets), **a NAS or network folder**, or any other folder. Hallow Financials then copies your **encrypted vault - exactly as it's stored,
+never a readable export** - into a `Hallow Financials backups` folder there whenever it can be reached (a USB drive moments after it's plugged
+in; otherwise at most once an hour), reads each copy back to check it, and keeps the newest 10 (5 / 10 / 20 / 30). **Back up now** is next to
+it, and after 30 days without an off-PC backup it reminds you. A copy opens only with your master password and Secret Key - and since the
+vault format is unchanged, older Hallow Financials versions open it too. **Restore from a backup** puts an earlier copy back (what you have
+now is kept first, so it can be undone); on a new PC, the create-vault screen can start from a backup. **Change sync folder** (Settings >
+Phone copy) copies the phone copy and its outbox to a new folder, checks them, switches, and tells you what to pick again on the phone -
+the old folder is left as it was. Hallow Hub's family checkup can open it with the pipe's `open backup`.
+
 **New in 1.3:** **expenses added on your phone** come in by themselves. Hallow Financials for Android 1.2's **Add expense** (amount, payee,
 category, account, date, note) writes a sealed record into `Hallow Financials phone outbox.hfoutbox`, which this PC makes next to the phone copy.
 While the vault is unlocked it reads the outbox (every minute and on unlock), checks each expense and adds it - marked **added on your phone**,
@@ -81,6 +91,10 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
   HKDF-SHA256(data key, vault id, "HallowFinancials phone copy v1") - so it opens only with your master password and Secret Key, and
   the phone's key can't open the vault itself. **1.3:** expenses the phone adds come back through one outbox file per phone next to it (sealed under a key
   derived from the phone key; this PC never rewrites a phone's outbox) and are checked, de-duplicated and added here - undoable - while unlocked.
+- **Off-PC backup (1.4, optional)**: the encrypted vault file, byte for byte, on a USB drive (found by its volume ID), a NAS / network
+  folder or any folder - automatic when reachable, every copy read back and compared, the newest N kept (only this vault's own
+  `vault-<id>-<time>.hfvault` files are ever removed), **Back up now**, a reminder after 30 days, and **Restore from a backup** (the
+  current vault is kept as `backups\before-restore-<time>.hfvault` first). It works while the vault is locked - no key is needed to copy it.
 - **Export**: your transactions as **CSV** (spreadsheet formulas neutralised), or the whole vault as an **encrypted backup** under a
   password you pick (Argon2id + AES-256-GCM) that **Restore** opens on any PC with just that password.
 
@@ -99,7 +113,7 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 - Give **investment advice**: it shows your own numbers and trends; it never recommends buying or selling anything. Investment
   accounts are balance only.
 - **Send your data anywhere.** The only network use is the optional SimpleFIN sync you set up and the update check on GitHub. The
-  phone copy (1.2, off unless you turn it on) is only written, encrypted, into the folder you pick. 1.3 reads the phone's sealed outbox from that same folder - nothing else.
+  phone copy (1.2, off unless you turn it on) is only written, encrypted, into the folder you pick. 1.3 reads the phone's sealed outbox from that same folder - nothing else. 1.4's off-PC backup (off unless you pick a place) only copies the already-encrypted vault file to the drive or folder you pick.
 
 ## Install
 
@@ -108,16 +122,18 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 3. Double-click `INSTALL.bat` (no admin needed). It installs to `%LOCALAPPDATA%\Programs\Hallow Financials`.
 
 Your data stays in `%APPDATA%\HallowFinancials`: `vault.hfvault` (+ `.bak`), `backups\`, the Secret Key for this PC
-(`secret-key-*.bin`, DPAPI) and `settings.json` (look, auto-lock, reminders, the phone copy folder - nothing financial). Uninstalling keeps it.
+(`secret-key-*.bin`, DPAPI) and `settings.json` (look, auto-lock, reminders, the phone copy folder, where off-PC backups go - nothing financial). Uninstalling keeps it.
 Updates come from GitHub releases after you click Update; the download is checked against GitHub's SHA-256.
 
 ## The Hallow family
 
-- Pipe `HallowFamily.Financials.<user>` (this Windows user only): `ping`, `status`, `open [overview|accounts|transactions|import|
+- Pipe `HallowFamily.Financials.<user>` (this Windows user only): `ping`, `status`, `open [backup|overview|accounts|transactions|import|
   insights|budgets|subscriptions|bills|networth|forecast|gamer|rules|settings]`, `menu`, `invoke <id>`, `lock`, `quit`.
   `HallowFinancials.exe --cmd "<line>"` sends a line and prints the reply.
 - `status` / `status.json`: `{ "app":"Financials","version":"1.1","running":true,"vault":true,"locked":true,"lastImport":"2026-11-19",
-  "billsDueSoon":2,"reminders":true,"autoLockMinutes":5,"hello":false,"look":"dark","startsWithWindows":false,"lastCrash":null }` -
+  "billsDueSoon":2,"reminders":true,"autoLockMinutes":5,"hello":false,"look":"dark","startsWithWindows":false,"lastCrash":null,
+  "offsite":{"on":true,"kind":"usb","last":"2026-12-01T09:30:00","state":"ok","syncOnly":false} }` - (1.4: `offsite` per the family's off-PC backup contract:
+  kind `usb` / `nas` / `folder` / null, state `ok` / `due` / `failed` / `waiting` / `off`, syncOnly when the phone copy's sync folder is the only copy outside the PC) -
   **never amounts, merchants, account or bill names**.
 - Hallow Hub hosts its tray icon ("one Hallow icon") and shows its bill reminders. The accent colour and light / dark follow
   `%APPDATA%\Hallow\theme.json` (or Settings > Look). Crash reports stay on this PC and never contain vault data.
@@ -131,11 +147,11 @@ Windows' own C# compiler (.NET Framework 4.8), nothing to install:
 .\build.ps1 -Tests   # + tests\FinancialsTests.exe
 ```
 
-`tests\FinancialsTests.exe` runs ~317 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
+`tests\FinancialsTests.exe` runs ~385 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
 HKDF vectors, the vault file (wrong password, tampering, nonces, the Secret Key, backups, Windows Hello via a stub), CSV mapping
 (US, European, no header), OFX / QFX in four bank styles, duplicates, transfers, rules and learning, recurring charges on
 synthetic histories, budgets, the forecast, net worth, bills, the Gamer view, SimpleFIN claim + sync against a local stand-in,
-light-mode contrast, the phone copy (field by field against the PC's own numbers, wrong password / Secret Key, tampered, cut-off and other-format files, a password change, the folder write, the debounced write and the write on lock), the phone outbox and expenses from the phone (the file format, half-synced and conflict copies, sealed records, every check, held / add anyway / dismiss, undo, the answers in the phone copy, the bank's later row as a duplicate, and an expense end to end through a test copy), and the family pipe of a headless test copy. `HallowFinancials.exe --snap <folder>` renders every page in
+light-mode contrast, the phone copy (field by field against the PC's own numbers, wrong password / Secret Key, tampered, cut-off and other-format files, a password change, the folder write, the debounced write and the write on lock), the phone outbox and expenses from the phone (the file format, half-synced and conflict copies, sealed records, every check, held / add anyway / dismiss, undo, the answers in the phone copy, the bank's later row as a duplicate, and an expense end to end through a test copy), and off-PC backup (stand-in USB drives and a NAS as temp folders: found by volume ID under any letter, byte-for-byte copies that open like the vault, the read-back check, keeping the newest N without touching other files, waiting / due / failed, the status contract, restore of an earlier copy, Change sync folder copying and checking while the old folder stays byte-for-byte the same), and the family pipe of a headless test copy (including a drive unplugged, plugged back in and backed up, the 30-day reminder and `open backup`). `HallowFinancials.exe --snap <folder>` renders every page in
 dark and light with the made-up household, off-screen.
 
 Icons: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0).

@@ -1,4 +1,4 @@
-﻿// Hallow Financials main window: the lock screen while locked (create the vault, unlock, the Emergency Kit), otherwise (v1.1) page
+// Hallow Financials main window: the lock screen while locked (create the vault, unlock, the Emergency Kit), otherwise (v1.1) page
 // tabs along the top, the open page under them and a slim status bar. Any click or key counts as "in use" for auto-lock. The pages are in Pages*.cs.
 using System;
 using System.Collections.Generic;
@@ -214,6 +214,16 @@ namespace HallowFinancials
                     p1.Clear(); p2.Clear();
                 };
                 card.Children.Add(go);
+                // 1.4: a new or rebuilt PC - put a backup of your vault (an off-PC copy) in place, then unlock it with its password and Secret Key
+                var rs = Ui.Ghost("Restore from a backup...", () =>
+                {
+                    if (Snap.On) return;
+                    var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Restore from a backup", Filter = "Hallow Financials vault backups|*.hfvault|All files|*.*" };
+                    if (dlg.ShowDialog(this) != true) return;
+                    var e2 = c.PlaceBackup(dlg.FileName); lockError = e2; if (e2 != null) err.Text = e2; else Rebuild();
+                }, "Already have a vault backup (from a USB drive, a NAS or another folder)? Use it here, then unlock it with its master password and Secret Key.");
+                rs.HorizontalAlignment = HorizontalAlignment.Left; rs.Margin = new Thickness(-10, 10, 0, 0);   // the text lines up with the fields
+                card.Children.Add(rs);
             }
             else
             {

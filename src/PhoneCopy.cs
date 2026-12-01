@@ -97,6 +97,50 @@ namespace HallowFinancials
             return path;
         }
 
+        // ---- 1.4: Change sync folder. The phone copy and this vault's outboxes are copied into the new folder (never over a file that's
+        // different, never another vault's phone copy) and each copy is read back and compared. The old folder isn't changed in any way.
+        public class Moved { public List<string> Copied = new List<string>(); public List<string> Outboxes = new List<string>(); public string Error; }
+        public static Moved CopyFolder(string from, string to, string vaultHex)
+        {
+            var r = new Moved();
+            if (string.IsNullOrEmpty(to) || !Directory.Exists(to)) { r.Error = "That folder isn't there."; return r; }
+            if (!string.IsNullOrEmpty(from) && string.Equals(Path.GetFullPath(from).TrimEnd('\\'), Path.GetFullPath(to).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) { r.Error = "The phone copy is in that folder already."; return r; }
+            var there = Path.Combine(to, FileName);
+            if (File.Exists(there)) { var id = VaultIdOf(SafeRead(there)); if (id == null || PhoneOutbox.Hex(id) != vaultHex) { r.Error = "That folder already has the phone copy of another Hallow Financials vault - pick a different folder."; return r; } }
+            var files = new List<string>();
+            if (!string.IsNullOrEmpty(from) && Directory.Exists(from))
+            {
+                if (File.Exists(Path.Combine(from, FileName))) files.Add(FileName);
+                foreach (var t in PhoneOutbox.Read(from, vaultHex)) if (t.Item1.State == "ok" || t.Item1.State == "waiting") { files.Add(t.Item1.File); r.Outboxes.Add(t.Item1.File); }
+            }
+            foreach (var name in files)
+            {
+                var src = SafeRead(Path.Combine(from, name)); if (src == null) { r.Error = "Couldn't read \"" + name + "\" in the old folder - nothing was switched."; return r; }
+                var dst = Path.Combine(to, name);
+                if (File.Exists(dst))
+                {
+                    var have = SafeRead(dst);
+                    if (have != null && have.SequenceEqual(src)) { r.Copied.Add(name); continue; }
+                    if (name == FileName) { r.Copied.Add(name); continue; }   // ours (checked above): rewritten right after the switch
+                    r.Error = "\"" + name + "\" is already in that folder and isn't the same file - nothing was switched. Pick an empty folder."; return r;
+                }
+                var tmp = Path.Combine(to, "~" + name + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
+                try
+                {
+                    using (var f = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough)) { f.Write(src, 0, src.Length); f.Flush(true); }
+                    File.Move(tmp, dst);
+                }
+                catch (Exception e) { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } r.Error = "Couldn't copy \"" + name + "\": " + e.Message + " - nothing was switched."; return r; }
+                var back = SafeRead(dst);
+                if (back == null || !back.SequenceEqual(src)) { r.Error = "The copy of \"" + name + "\" didn't read back the same - nothing was switched."; return r; }
+                r.Copied.Add(name);
+            }
+            return r;
+        }
+        static byte[] SafeRead(string f) { try { return File.ReadAllBytes(f); } catch { return null; } }
+        // the vault id a phone copy belongs to (null if it isn't one)
+        public static byte[] VaultIdOf(byte[] file) { try { int p; return ParseHeader(file, out p); } catch { return null; } }
+
         // ---- what the phone shows
         static object Num(decimal d) { return d; }
         static string Iso(DateTime d) { return d.ToString("yyyy-MM-dd", Inv); }

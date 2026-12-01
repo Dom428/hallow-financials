@@ -1,4 +1,4 @@
-﻿// Hallow Financials unit tests - made-up data only (the fixtures folder and generated histories). Never reads a real statement, the
+// Hallow Financials unit tests - made-up data only (the fixtures folder and generated histories). Never reads a real statement, the
 // real vault or the real data folder: everything happens in a temporary test folder (HALLOW_FIN_TESTDIR), with a separate pipe name.
 //   tests\FinancialsTests.exe        prints "ok ..." / "FAIL ..." per check and a summary; exit code 0 = all passed
 using System;
@@ -37,7 +37,7 @@ namespace HallowFinancials.Tests
             var groups = new Dictionary<string, Action> {
                 { "crypto", Crypto }, { "vault", VaultTests }, { "money", MoneyTests }, { "csv", CsvTests }, { "ofx", OfxTests }, { "dedup", DedupTests }, { "transfers", TransferTests },
                 { "rules", RuleTests }, { "recurring", RecurringTests }, { "budgets", BudgetTests }, { "networth", NetWorthTests }, { "forecast", ForecastTests }, { "bills", BillTests },
-                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "outbox", OutboxTests }, { "pipe", PipeTests } };
+                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "outbox", OutboxTests }, { "offsite", OffsiteTests }, { "pipe", PipeTests } };
             foreach (var g in groups)
             {
                 if (only != null && only != g.Key) continue;
@@ -797,6 +797,143 @@ namespace HallowFinancials.Tests
         }
 
         // ================= the family pipe and status of a test copy (headless, its own test folder and pipe name)
+        // ================= 1.4: off-PC backup (temp folders stand in for USB drives and a NAS), Restore from a backup, Change sync folder
+        static string Sha(string f) { using (var s = System.Security.Cryptography.SHA256.Create()) return Hx(s.ComputeHash(File.ReadAllBytes(f))); }
+        static Dictionary<string, string> Snapshot(string dir) { return Directory.GetFiles(dir, "*", SearchOption.AllDirectories).ToDictionary(f => f.Substring(dir.Length), Sha); }
+        static void OffsiteTests()
+        {
+            var root = Path.Combine(TestDir, "offsite"); Directory.CreateDirectory(root);
+            var now = new DateTime(2026, 12, 1, 9, 30, 0);
+            // settings from 1.3 (no off-PC fields) load with safe defaults
+            var sf = Path.Combine(TestDir, "settings.json");
+            File.WriteAllText(sf, "{\"AutoLockMinutes\":10,\"Look\":\"dark\",\"PhoneCopyFolder\":\"X:\\\\made-up\",\"Reminders\":true,\"UseHallowAccent\":true,\"UseHallowIcon\":true}");
+            var s13 = FinSettings.Load(); File.Delete(sf);
+            Check("1.3 settings load: off-PC backup off, not set up, keeps 10; the rest kept", !s13.OffsiteOn && s13.OffsiteKind == null && s13.OffsiteKeep == 10 && s13.AutoLockMinutes == 10 && s13.PhoneCopyFolder == @"X:\made-up");
+            var s = new FinSettings();
+            var st = Offsite.Status(s, null, false, now);
+            Check("status offsite when it isn't set up: on false, kind null, last null, state off, syncOnly false", (bool)st["on"] == false && st["kind"] == null && st["last"] == null && (string)st["state"] == "off" && (bool)st["syncOnly"] == false);
+            Check("... syncOnly when the phone copy (sync folder) is the only copy outside the PC", (bool)Offsite.Status(s, null, true, now)["syncOnly"]);
+            Check("status offsite has exactly the contract's fields", Offsite.Status(s, null, true, now).Keys.OrderBy(k => k).SequenceEqual(new[] { "kind", "last", "on", "state", "syncOnly" }));
+
+            // a made-up vault
+            var vpath = Path.Combine(root, "vault.hfvault"); byte[] sk; var v = Vault.Create(vpath, A("offsite test password"), out sk);
+            v.Data = FakeHousehold.Make(now.Date); v.KeepBackups = false; v.Save();
+            var vid8 = Hx(v.VaultId).Substring(0, 16);
+            // stand-in USB drives: temp folders with a volume ID
+            var usbA = Path.Combine(root, "usbA"); var usbB = Path.Combine(root, "usbB"); Directory.CreateDirectory(usbA); Directory.CreateDirectory(usbB);
+            lock (Offsite.TestDrives) { Offsite.TestDrives.Clear(); Offsite.TestDrives.Add(new Offsite.Drive { Id = "1A2B-3C4D", Root = usbA + "\\" }); Offsite.TestDrives.Add(new Offsite.Drive { Id = "5E6F-7A8B", Root = usbB + "\\" }); }
+            string rel, err; Directory.CreateDirectory(Path.Combine(usbA, "Keep", "Money"));
+            Check("a folder on a USB drive -> its volume ID and the folder inside it", Offsite.UsbFor(Path.Combine(usbA, "Keep", "Money"), out rel, out err) == "1A2B-3C4D" && rel == @"Keep\Money");
+            Check("a network path isn't a USB drive", Offsite.UsbFor(@"\\nas.example\backups", out rel, out err) == null && err.Contains("network"));
+            Check("a folder on no known drive isn't one either", Offsite.UsbFor(Path.Combine(root, "elsewhere"), out rel, out err) == null && err != null);
+            Check("kind: \\\\server\\share is a NAS, a local folder is a folder", Offsite.KindOf(@"\\nas.example\backups") == "nas" && Offsite.KindOf(root) == "folder");
+            Check("the USB drive is found by its ID", Offsite.Resolve("usb", "", "1A2B-3C4D") == Path.Combine(usbA + "\\", Offsite.FolderName));
+            // the same drive gets another letter (another root): still found by its ID
+            lock (Offsite.TestDrives) { Offsite.TestDrives[0].Root = usbB + "\\"; Offsite.TestDrives[1].Root = usbA + "\\"; }
+            Check("... whatever drive letter it gets", Offsite.Resolve("usb", "", "1A2B-3C4D") == Path.Combine(usbB + "\\", Offsite.FolderName));
+            lock (Offsite.TestDrives) { Offsite.TestDrives[0].Root = usbA + "\\"; Offsite.TestDrives[1].Root = usbB + "\\"; }
+            Check("not plugged in -> not reachable (waiting)", Offsite.Resolve("usb", "", "0000-0000") == null);
+            Check("a NAS folder that's offline -> not reachable", Offsite.Resolve("nas", Path.Combine(root, "nas-offline"), null) == null);
+
+            // one backup
+            var dir = Offsite.Resolve("usb", "", "1A2B-3C4D");
+            var r = Offsite.BackUp(vpath, dir, 3, now);
+            var first = r.File == null ? null : Path.Combine(dir, r.File);
+            Check("a backup is made and checked", r.Ok && r.Wrote && first != null && File.Exists(first), r.Error);
+            Check("it's named vault-<vault id>-<time>.hfvault", r.File == "vault-" + vid8 + "-2026-12-01-093000.hfvault", r.File);
+            Check("it's the encrypted vault file byte for byte (never a plaintext export)", File.ReadAllBytes(first).SequenceEqual(File.ReadAllBytes(vpath)));
+            var fb = File.ReadAllBytes(first); var ftext = Encoding.ASCII.GetString(fb) + Encoding.Unicode.GetString(fb);
+            Check("... nothing readable in it", Encoding.ASCII.GetString(fb, 0, 7) == "HFVAULT" && !ftext.Contains("Checking") && !ftext.Contains("NETFLIX") && !ftext.Contains("RENT"));
+            Vault back = null; try { back = Vault.Open(first, A("offsite test password"), sk); } catch { }
+            Check("it opens with the master password + Secret Key, like the vault", back != null && back.Data.Accounts.Count == v.Data.Accounts.Count && back.Data.Txns.Count == v.Data.Txns.Count);
+            Check("... and not with a wrong password", Throws(() => Vault.Open(first, A("wrong password!!"), sk)));
+            Check("... nor with another Secret Key", Throws(() => Vault.OpenBytes(null, fb, A("offsite test password"), null, Rng.Bytes(16))));
+            Check("no temp file is left behind", !Directory.GetFiles(dir, "*.tmp").Any());
+            var r2 = Offsite.BackUp(vpath, dir, 3, now.AddHours(1));
+            Check("nothing changed: no new copy, the newest one is re-checked (counts as a backup)", r2.Ok && !r2.Wrote && Directory.GetFiles(dir, "*.hfvault").Length == 1);
+            // keep the newest 3; never another vault's copies or other files
+            File.WriteAllText(Path.Combine(dir, "vault-ffffffffffffffff-2020-01-01-000000.hfvault"), "another vault's made-up copy");
+            File.WriteAllText(Path.Combine(dir, "notes.txt"), "made-up note");
+            for (int i = 1; i <= 4; i++) { v.Save(); var ri = Offsite.BackUp(vpath, dir, 3, now.AddDays(i)); if (!ri.Ok || !ri.Wrote) Check("backup " + i, false, ri.Error); }
+            var mine = Directory.GetFiles(dir, "vault-" + vid8 + "-*.hfvault").Select(Path.GetFileName).OrderBy(x => x).ToList();
+            Check("the newest 3 are kept, the oldest go", mine.Count == 3 && mine[0].Contains("2026-12-03") && mine[2].Contains("2026-12-05"), string.Join(",", mine));
+            Check("another vault's copies and other files in the folder are never touched", File.Exists(Path.Combine(dir, "vault-ffffffffffffffff-2020-01-01-000000.hfvault")) && File.Exists(Path.Combine(dir, "notes.txt")));
+            Check("the newest copy is the vault as it is now", File.ReadAllBytes(Path.Combine(dir, mine[2])).SequenceEqual(File.ReadAllBytes(vpath)));
+            // the read-back check catches a copy that didn't arrive intact, and removes only that copy
+            v.Save(); var before = Directory.GetFiles(dir).Length;
+            Offsite.TestAfterWrite = p => { var b = File.ReadAllBytes(p); b[b.Length - 5] ^= 0x40; File.WriteAllBytes(p, b); };
+            Offsite.Result bad; try { bad = Offsite.BackUp(vpath, dir, 3, now.AddDays(9)); } finally { Offsite.TestAfterWrite = null; }
+            Check("a copy that doesn't read back the same fails the backup", !bad.Ok && bad.Error != null && bad.Error.Contains("didn't read back"));
+            Check("... that copy is removed; the earlier ones stay", Directory.GetFiles(dir).Length == before && Directory.GetFiles(dir, "vault-" + vid8 + "-*.hfvault").Length == 3);
+            var nas = Path.Combine(root, "nas", "share"); Directory.CreateDirectory(nas); File.WriteAllText(Path.Combine(root, "other-file.txt"), "made-up");
+            var rn = Offsite.BackUp(vpath, Offsite.Resolve("nas", nas, null), 10, now);
+            Check("a NAS / network folder (a stand-in) gets its own \"Hallow Financials backups\" folder", rn.Ok && File.Exists(Path.Combine(nas, Offsite.FolderName, rn.File)));
+            var unw = Offsite.BackUp(vpath, Path.Combine(Path.Combine(root, "other-file.txt"), "cannot"), 3, now);
+            Check("an unwritable place (a file in the way) fails with a message", !unw.Ok && unw.Error != null, unw.Error);
+            Check("no vault file: nothing written, a message", !Offsite.BackUp(Path.Combine(root, "none.hfvault"), dir, 3, now).Ok);
+
+            // states for status.json
+            var so = new FinSettings { OffsiteKind = "usb", OffsiteVolume = "1A2B-3C4D", OffsitePath = "", OffsiteOn = true, OffsiteSince = now.AddDays(-2).ToString("s") };
+            Check("set up, no backup yet: waiting", Offsite.State(so, null, now) == "waiting" && (bool)Offsite.Status(so, null, true, now)["syncOnly"]);
+            so.OffsiteLast = now.AddHours(-1).ToString("s");
+            Check("backed up an hour ago: ok, last in local time, not syncOnly", Offsite.State(so, true, now) == "ok" && (string)Offsite.Status(so, true, true, now)["last"] == "2026-12-01T08:30:00" && !(bool)Offsite.Status(so, true, true, now)["syncOnly"] && (string)Offsite.Status(so, true, true, now)["kind"] == "usb");
+            Check("the drive isn't plugged in now: waiting", Offsite.State(so, false, now) == "waiting");
+            so.OffsiteLast = now.AddDays(-31).ToString("s");
+            Check("no backup in 30 days: due (even while waiting for the drive)", Offsite.State(so, false, now) == "due" && Offsite.IsDue(so, now));
+            so.OffsiteLast = null; so.OffsiteSince = now.AddDays(-31).ToString("s");
+            Check("set up 31 days ago and never backed up: due", Offsite.State(so, false, now) == "due");
+            so.OffsiteFailed = true; Check("the last try failed: failed", Offsite.State(so, true, now) == "failed");
+            so.OffsiteOn = false; Check("switched off: off (kind still says where)", Offsite.State(so, true, now) == "off" && (string)Offsite.Status(so, true, false, now)["kind"] == "usb" && (bool)Offsite.Status(so, true, false, now)["on"] == false);
+            var sj = Family.Json(Offsite.Status(so, true, true, now));
+            Check("status offsite never has a path, drive ID or file name", !sj.Contains("\\") && !sj.Contains("1A2B") && !sj.Contains("hfvault") && !sj.Contains("usbA"));
+
+            // Restore from a backup: a copy of this vault opens with the unlocked data key; anything else is refused
+            var olderCopy = File.ReadAllBytes(Path.Combine(dir, mine[0]));
+            var dk = v.DataKeyCopy();
+            v.Data.Accounts.RemoveAt(0); v.Save();
+            FinData restored = null; try { restored = Offsite.ReadCopy(olderCopy, dk, v.VaultId); } catch { }
+            Check("restore: an earlier copy of this vault opens with the key that's unlocked", restored != null && restored.Accounts.Count == v.Data.Accounts.Count + 1);
+            v.ChangePassword(A("a new offsite password"));
+            FinData r3 = null; try { r3 = Offsite.ReadCopy(olderCopy, dk, v.VaultId); } catch { }
+            Check("... still after a password change (same data key, re-wrapped)", r3 != null);
+            byte[] sk2; var other = Vault.Create(Path.Combine(root, "other.hfvault"), A("another password"), out sk2); other.KeepBackups = false; other.Save();
+            Check("... another vault's copy is refused", Throws(() => Offsite.ReadCopy(File.ReadAllBytes(Path.Combine(root, "other.hfvault")), dk, v.VaultId)));
+            var tampered = (byte[])olderCopy.Clone(); tampered[tampered.Length - 20] ^= 1;
+            Check("... a damaged copy is refused", Throws(() => Offsite.ReadCopy(tampered, dk, v.VaultId)));
+            Check("... and something that isn't a vault", Throws(() => Offsite.ReadCopy(A("not a vault at all"), dk, v.VaultId)));
+            Check("the time a copy was made comes from its name", Offsite.MadeAt(Path.Combine(dir, mine[0])) == now.AddDays(2) && Offsite.MadeAt(@"x\vault-2026-11-30.hfvault") == new DateTime(2026, 11, 30));
+            Gcm.Wipe(dk);
+
+            // Change sync folder: copy, check, the old folder untouched
+            var oldF = Path.Combine(root, "sync-old"); var newF = Path.Combine(root, "sync-new"); Directory.CreateDirectory(oldF); Directory.CreateDirectory(newF);
+            var hex = PhoneOutbox.Hex(v.VaultId);
+            PhoneCopy.Write(oldF, PhoneCopy.Build(v, now.Date, now));
+            var claimed = PhoneOutbox.Build(hex, "fedcba9876543210fedcba9876543210", 1764000000000L, new byte[0][]); File.WriteAllBytes(Path.Combine(oldF, PhoneOutbox.NameFor(1)), claimed);
+            PhoneOutbox.EnsureFree(oldF, v.VaultId, false);
+            File.WriteAllBytes(Path.Combine(oldF, "Hallow Financials phone outbox 7.hfoutbox"), PhoneOutbox.Build("00112233445566778899aabbccddeeff", "", 1, null));   // another vault's
+            File.WriteAllText(Path.Combine(oldF, "holiday.txt"), "made-up");
+            var oldSnap = Snapshot(oldF);
+            var mv = PhoneCopy.CopyFolder(oldF, newF, hex);
+            Check("change sync folder: the phone copy and this vault's outboxes are copied", mv.Error == null && mv.Copied.Contains(PhoneCopy.FileName) && mv.Outboxes.Count == 2 && File.Exists(Path.Combine(newF, PhoneCopy.FileName)) && File.Exists(Path.Combine(newF, PhoneOutbox.NameFor(1))) && File.Exists(Path.Combine(newF, PhoneOutbox.NameFor(2))), mv.Error);
+            Check("... byte for byte (the phone's claimed outbox too)", File.ReadAllBytes(Path.Combine(newF, PhoneOutbox.NameFor(1))).SequenceEqual(claimed) && Sha(Path.Combine(newF, PhoneCopy.FileName)) == Sha(Path.Combine(oldF, PhoneCopy.FileName)));
+            Check("... nothing else: another vault's outbox and other files stay behind", !File.Exists(Path.Combine(newF, "Hallow Financials phone outbox 7.hfoutbox")) && !File.Exists(Path.Combine(newF, "holiday.txt")) && !Directory.GetFiles(newF, "*.tmp").Any());
+            var oldAfter = Snapshot(oldF);
+            Check("... the old folder is untouched (same files, same bytes)", oldAfter.Count == oldSnap.Count && oldSnap.All(kv => oldAfter.ContainsKey(kv.Key) && oldAfter[kv.Key] == kv.Value));
+            byte[] pk = null; try { pk = PhoneCopy.PhoneKeyOf(File.ReadAllBytes(Path.Combine(newF, PhoneCopy.FileName)), A("a new offsite password"), sk); } catch { }
+            Check("... the copied phone copy opens like the original", pk != null && PhoneCopy.OpenWithKey(File.ReadAllBytes(Path.Combine(newF, PhoneCopy.FileName)), pk).Json.Contains("accounts"));
+            Check("... doing it again into the same folder is fine (same files)", PhoneCopy.CopyFolder(oldF, newF, hex).Error == null);
+            Check("the same folder is refused", PhoneCopy.CopyFolder(oldF, oldF + "\\", hex).Error != null);
+            Check("a folder that isn't there is refused", PhoneCopy.CopyFolder(oldF, Path.Combine(root, "nowhere"), hex).Error != null);
+            var otherF = Path.Combine(root, "sync-other"); Directory.CreateDirectory(otherF); PhoneCopy.Write(otherF, PhoneCopy.Build(other, now.Date, now)); var otherSnap = Snapshot(otherF);
+            var mo = PhoneCopy.CopyFolder(oldF, otherF, hex); var otherAfter = Snapshot(otherF);
+            Check("a folder with another vault's phone copy is refused, and left alone", mo.Error != null && mo.Error.Contains("another") && otherAfter.Count == otherSnap.Count && otherSnap.All(kv => otherAfter.ContainsKey(kv.Key) && otherAfter[kv.Key] == kv.Value));
+            var clashF = Path.Combine(root, "sync-clash"); Directory.CreateDirectory(clashF); File.WriteAllText(Path.Combine(clashF, PhoneOutbox.NameFor(1)), "a different made-up file");
+            var mc = PhoneCopy.CopyFolder(oldF, clashF, hex);
+            Check("a different file with an outbox's name is never overwritten", mc.Error != null && File.ReadAllText(Path.Combine(clashF, PhoneOutbox.NameFor(1))) == "a different made-up file");
+            lock (Offsite.TestDrives) Offsite.TestDrives.Clear();
+            v.Dispose(); other.Dispose(); if (back != null) back.Dispose();
+        }
+
         static void PipeTests()
         {
             var exe = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(Run).Assembly.Location), "..", "HallowFinancials.exe"));
@@ -844,12 +981,46 @@ namespace HallowFinancials.Tests
                     Check("1.3: ... still one", again != null && L(J(again)["txns"]).Count(t => (string)t["desc"] == "MADE-UP PHONE LUNCH") == 1);
                 }
                 else Check("1.3: the phone key comes from the phone copy", false);
+                // 1.4: off-PC backup in the test copy - a stand-in USB drive (a temp folder), unplugged, plugged back in, due, open backup
+                var usb = Path.Combine(TestDir, "pipe-usb"); Directory.CreateDirectory(usb); var bdir = Path.Combine(usb, Offsite.FolderName);
+                Func<Dictionary<string, object>> Status = () => { var s1 = Family.Send("Financials", "status", 5000); try { return J(s1.Substring(3)); } catch { return null; } };
+                Func<Dictionary<string, object>> Off = () => { var d1 = Status(); return d1 != null && d1.ContainsKey("offsite") ? (Dictionary<string, object>)d1["offsite"] : null; };
+                Func<string, Dictionary<string, object>> WaitFor = want => { Dictionary<string, object> o = null; for (int i = 0; i < 60; i++) { o = Off(); if (o != null && (string)o["state"] == want) break; Thread.Sleep(250); } return o; };
+                var o0 = Off();
+                Check("1.4: status has offsite: off, not set up, syncOnly while the phone copy is the only copy outside the PC", o0 != null && (string)o0["state"] == "off" && o0["kind"] == null && o0["last"] == null && (bool)o0["syncOnly"], Family.Json(o0));
+                Check("1.4: a stand-in USB drive is picked (test-drives, test-offsite usb)", Family.Send("Financials", "test-drives TESTUSB1=" + usb + "\\", 3000) == "ok" && Family.Send("Financials", "test-offsite usb TESTUSB1", 3000) == "ok");
+                var o1 = WaitFor("ok");
+                Check("1.4: it backs up at once: ok, kind usb, last set, not syncOnly", o1 != null && (string)o1["state"] == "ok" && (string)o1["kind"] == "usb" && o1["last"] != null && (bool)o1["on"] && !(bool)o1["syncOnly"], Family.Json(o1));
+                var copies = Directory.Exists(bdir) ? Directory.GetFiles(bdir, "*.hfvault") : new string[0];
+                Check("1.4: ... the copy on the drive is the vault file byte for byte", copies.Length == 1 && File.ReadAllBytes(copies[0]).SequenceEqual(File.ReadAllBytes(Path.Combine(TestDir, "vault.hfvault"))));
+                Check("1.4: ... it opens with the master password", copies.Length == 1 && !Throws(() => Vault.Open(copies[0], A("test password only")).Dispose()));
+                Family.Send("Financials", "test-drives", 3000); Family.Send("Financials", "test-tick", 3000);
+                Check("1.4: the drive is unplugged: waiting", WaitFor("waiting") != null && (string)Off()["state"] == "waiting");
+                Check("1.4: a change while it's away", Family.Send("Financials", "test-save", 10000) == "ok");
+                Family.Send("Financials", "test-drives TESTUSB1=" + usb + "\\", 3000);
+                Check("1.4: plugged back in (the stand-in for Windows' \"a drive arrived\")", Family.Send("Financials", "test-arrive", 3000) == "ok");
+                for (int i = 0; i < 60 && Directory.GetFiles(bdir, "*.hfvault").Length < 2; i++) Thread.Sleep(250);
+                Check("1.4: ... the change is backed up within seconds, and checked", Directory.GetFiles(bdir, "*.hfvault").Length == 2 && WaitFor("ok") != null
+                    && File.ReadAllBytes(Directory.GetFiles(bdir, "*.hfvault").OrderBy(x => x).Last()).SequenceEqual(File.ReadAllBytes(Path.Combine(TestDir, "vault.hfvault"))));
+                Family.Send("Financials", "test-drives", 3000); Family.Send("Financials", "test-tick", 3000); WaitFor("waiting");
+                var n0 = Convert.ToInt32(Status()["notifications"]);
+                Check("1.4: test-offsite-age 31", Family.Send("Financials", "test-offsite-age 31", 3000) == "ok");
+                var od = WaitFor("due"); Thread.Sleep(300);
+                Check("1.4: no off-PC backup for 31 days: due, and one reminder note", od != null && (string)od["state"] == "due" && Convert.ToInt32(Status()["notifications"]) == n0 + 1, Family.Json(od));
+                Family.Send("Financials", "test-tick", 3000); Thread.Sleep(600);
+                Check("1.4: ... not again on the next look (once a week)", Convert.ToInt32(Status()["notifications"]) == n0 + 1);
+                Check("1.4: open backup (Hub's family checkup) answers ok", Family.Send("Financials", "open backup", 3000) == "ok");
+                var offJson = Family.Json(Off());
+                Check("1.4: status offsite never has a path, drive ID or file name", !offJson.Contains("\\") && !offJson.Contains("pipe-usb") && !offJson.Contains("TESTUSB") && !offJson.Contains("hfvault"), offJson);
+                Family.Send("Financials", "test-offsite none", 3000);
+                var o2 = WaitFor("off");
+                Check("1.4: forgetting the place: off, kind null; the copies stay on the drive", o2 != null && (string)o2["state"] == "off" && o2["kind"] == null && Directory.GetFiles(bdir, "*.hfvault").Length == 2);
                 Check("1.2: test-phone with nothing turns it off again", Family.Send("Financials", "test-phone", 3000) == "ok");
                 var st = Family.Send("Financials", "status", 5000);
                 Check("status: unlocked, a vault, bills due soon counted, last import date", st != null && st.Contains("\"locked\":false") && st.Contains("\"vault\":true") && st.Contains("\"billsDueSoon\":") && st.Contains("\"lastImport\":\"" + DateTime.Today.AddDays(-2).ToString("yyyy-MM-dd")), st);
                 var json = st.Substring(3);
                 var dict = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
-                var allowed = new HashSet<string> { "app", "version", "updated", "running", "vault", "locked", "lastImport", "billsDueSoon", "reminders", "autoLockMinutes", "hello", "look", "startsWithWindows", "lastCrash", "log", "notifications" };
+                var allowed = new HashSet<string> { "app", "version", "updated", "running", "vault", "locked", "lastImport", "billsDueSoon", "reminders", "autoLockMinutes", "hello", "look", "startsWithWindows", "lastCrash", "offsite", "log", "notifications" };
                 Check("status has only the allowed fields (no amounts, merchants or names)", dict.Keys.All(allowed.Contains), string.Join(",", dict.Keys.Where(k => !allowed.Contains(k))));
                 var noLog = System.Text.RegularExpressions.Regex.Replace(json, "\"log\":\\[[^\\]]*\\]", "");
                 Check("status contains no money, merchant or account name", !System.Text.RegularExpressions.Regex.IsMatch(noLog, @"\d+\.\d\d") && !noLog.Contains("$") && !noLog.ToUpperInvariant().Contains("NETFLIX") && !noLog.Contains("Checking") && !noLog.Contains("Rent"));

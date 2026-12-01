@@ -39,6 +39,23 @@ namespace HallowFinancials
         [DataMember] public string PhoneCopyFolder;
         [DataMember] public string PhoneCopyWritten;        // ISO time
         [DataMember] public string PhoneCopyProblem;
+        // 1.4: Change sync folder - the folder before the last change (its outboxes are still read, never written, until PhoneCopyOldUntil)
+        [DataMember] public string PhoneCopyOld;
+        [DataMember] public string PhoneCopyOldUntil;      // ISO time
+        [DataMember] public string PhoneCopyMoved;         // ISO time of the change (Settings shows what to do on the phone)
+        // 1.4: off-PC backup (Offsite.cs) - off until you pick a place. kind: "usb" (OffsiteVolume = the drive's volume ID, OffsitePath = the
+        // folder inside the drive), "nas" or "folder" (OffsitePath = the folder); null = not set up. Times are ISO local times.
+        [DataMember] public bool OffsiteOn;
+        [DataMember] public string OffsiteKind;
+        [DataMember] public string OffsitePath;
+        [DataMember] public string OffsiteVolume;
+        [DataMember] public int OffsiteKeep = Offsite.DefaultKeep;   // the newest this many copies are kept
+        [DataMember] public string OffsiteSince;           // when it was set up / turned on (the 30-day "due" counts from here until a first backup)
+        [DataMember] public string OffsiteLast;            // the last successful (checked) backup
+        [DataMember] public string OffsiteLastTry;
+        [DataMember] public string OffsiteProblem;         // the last attempt's problem (shown in Settings, never in status)
+        [DataMember] public bool OffsiteFailed;            // the last attempt with the place reachable failed
+        [DataMember] public string OffsiteReminded;        // the last "off-PC backup is due" note
 
         [DataContract] public class Reminder
         {
@@ -47,7 +64,7 @@ namespace HallowFinancials
             [DataMember] public int Days;      // remind this many days before
         }
 
-        [OnDeserializing] void Defaults(StreamingContext c) { UseHallowIcon = true; UseHallowAccent = true; Look = "hallow"; AutoLockMinutes = 5; Reminders = true; }
+        [OnDeserializing] void Defaults(StreamingContext c) { UseHallowIcon = true; UseHallowAccent = true; Look = "hallow"; AutoLockMinutes = 5; Reminders = true; OffsiteKeep = Offsite.DefaultKeep; }
 
         public static FinSettings Load()
         {
@@ -67,6 +84,11 @@ namespace HallowFinancials
         {
             if (Look != "light" && Look != "dark") Look = "hallow";
             if (string.IsNullOrWhiteSpace(PhoneCopyFolder)) PhoneCopyFolder = null;
+            if (string.IsNullOrWhiteSpace(PhoneCopyOld)) PhoneCopyOld = null;
+            if (OffsiteKind != "usb" && OffsiteKind != "nas" && OffsiteKind != "folder") OffsiteKind = null;
+            if (OffsiteKind == "usb" && string.IsNullOrWhiteSpace(OffsiteVolume) || OffsiteKind != null && OffsiteKind != "usb" && string.IsNullOrWhiteSpace(OffsitePath)) OffsiteKind = null;
+            if (OffsiteKind == null) OffsiteOn = false;
+            if (OffsiteKeep <= 0) OffsiteKeep = Offsite.DefaultKeep; OffsiteKeep = Math.Min(100, OffsiteKeep);
             AutoLockMinutes = Math.Max(1, Math.Min(240, AutoLockMinutes));
             if (Upcoming == null) Upcoming = new List<Reminder>();
             if (Notified == null) Notified = new List<string>();

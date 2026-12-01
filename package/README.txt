@@ -8,6 +8,16 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.4
+- Off-PC backup: Settings > Off-PC backup > pick a USB drive (recognised by its own ID, whatever
+  drive letter it gets), a NAS or network folder, or any folder. Your encrypted vault - exactly as
+  it's stored, never a readable export - is copied there whenever it can be reached, each copy is
+  read back and checked, and the newest 10 are kept. Back up now; a reminder after 30 days without
+  one. Copies open only with your master password and Secret Key.
+- Restore from a backup: puts an earlier copy back (what you have now is kept first). On a new PC the
+  create-vault screen can start from a backup.
+- Change sync folder (Settings > Phone copy): copies the phone copy and its outbox to the new folder,
+  checks them and switches; then pick both again on the phone. The old folder is left as it was.
 WHAT'S NEW IN 1.3
 - Expenses added on your phone (Hallow Financials for Android 1.2 > Add expense) come in by themselves:
   they arrive sealed through "Hallow Financials phone outbox.hfoutbox" next to the phone copy, are
@@ -62,6 +72,7 @@ WHAT IT DOES
 - Net worth over time, and a cash-flow forecast for 30 / 60 / 90 days - clearly an ESTIMATE.
 - Gamer view: games, in-game currency, skins and gaming subscriptions (Game Pass, PS Plus, Nitro,
   Steam, Epic...) per month and per year.
+- Off-PC backup of the encrypted vault to a USB drive, a NAS or any folder (optional).
 - Export your transactions as CSV, or the whole vault as an encrypted backup with its own password.
 
 WHAT IT NEVER DOES
