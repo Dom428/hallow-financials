@@ -14,7 +14,7 @@ using System.Threading;
 
 namespace HallowFinancials.Tests
 {
-    public static class Run
+    public static partial class Run
     {
         static int pass, fail; static string Fixtures, TestDir;
         static void Check(string what, bool ok, string detail = null) { if (ok) { pass++; Console.WriteLine("ok   " + what); } else { fail++; Console.WriteLine("FAIL " + what + (detail != null ? "  [" + detail + "]" : "")); } }
@@ -37,7 +37,7 @@ namespace HallowFinancials.Tests
             var groups = new Dictionary<string, Action> {
                 { "crypto", Crypto }, { "vault", VaultTests }, { "money", MoneyTests }, { "csv", CsvTests }, { "ofx", OfxTests }, { "dedup", DedupTests }, { "transfers", TransferTests },
                 { "rules", RuleTests }, { "recurring", RecurringTests }, { "budgets", BudgetTests }, { "networth", NetWorthTests }, { "forecast", ForecastTests }, { "bills", BillTests },
-                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "outbox", OutboxTests }, { "offsite", OffsiteTests }, { "pipe", PipeTests } };
+                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "outbox", OutboxTests }, { "offsite", OffsiteTests }, { "splits", SplitTests }, { "twice", TwiceTests }, { "pipe", PipeTests } };
             foreach (var g in groups)
             {
                 if (only != null && only != g.Key) continue;

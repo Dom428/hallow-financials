@@ -68,10 +68,28 @@ namespace HallowFinancials
         [DataMember] public string TransferId;                // both sides of a transfer between your own accounts share this
         [DataMember] public string ImportId = "";             // which import brought it in
         [DataMember] public string Note = "";
-        [OnDeserialized] void Fix(StreamingContext c) { foreach (var f in new[] { "AccountId", "Date", "Description", "Memo", "FitId", "Category", "CatSource", "ImportId", "Note" }) { var p = GetType().GetField(f); if (p.GetValue(this) == null) p.SetValue(this, ""); } }
+        // 1.5: a split - the parts (each in its own category) add up to Amount; null = not split. Category then holds the biggest part's
+        // category (what older versions show), CatSource is "split" so rules, learning and transfer pairing leave it alone (Splits.cs).
+        [DataMember(EmitDefaultValue = false)] public List<SplitPart> Splits;
+        [OnDeserialized] void Fix(StreamingContext c)
+        {
+            foreach (var f in new[] { "AccountId", "Date", "Description", "Memo", "FitId", "Category", "CatSource", "ImportId", "Note" }) { var p = GetType().GetField(f); if (p.GetValue(this) == null) p.SetValue(this, ""); }
+            if (Splits != null) { Splits.RemoveAll(x => x == null); if (Splits.Count == 0) Splits = null; }
+        }
         public DateTime When { get { return Dates.Parse(Date); } }
         public string Month { get { return Date.Length >= 7 ? Date.Substring(0, 7) : ""; } }
-        public bool IsTransfer { get { return TransferId != null || Category == "transfers"; } }
+        public bool IsSplit { get { return Splits != null && Splits.Count > 1; } }
+        public bool IsTransfer { get { return TransferId != null || (!IsSplit && Category == "transfers"); } }
+    }
+
+    // 1.5: one part of a split transaction (signed like the transaction: a part of a purchase is negative)
+    [DataContract] public class SplitPart : IExtensibleDataObject
+    {
+        public ExtensionDataObject ExtensionData { get; set; }
+        [DataMember] public string Category = "";
+        [DataMember] public decimal Amount;
+        [DataMember] public string Note = "";
+        [OnDeserialized] void Fix(StreamingContext c) { if (Category == null) Category = ""; if (Note == null) Note = ""; }
     }
 
     [DataContract] public class Category : IExtensibleDataObject
@@ -113,6 +131,15 @@ namespace HallowFinancials
         [DataMember] public string Merchant = "";       // the merchant key it was made from (subscriptions) - matches payments
         [DataMember] public string LastPaid = "";       // yyyy-MM-dd of the last matching payment seen in your transactions
         [DataMember] public bool Paused;
+        // 1.5: twice a month - the two days of the month (31 = the last day; a day past a month's end means its last day), e.g. { 1, 15 } or
+        // { 15, 31 }. Repeat stays "monthly" so older versions and older phones still see it once a month rather than going wrong. null = not.
+        [DataMember(EmitDefaultValue = false)] public int[] Days;
+        // 1.5: when a date lands on a weekend (or, with Holidays, a US bank holiday): "" = keep it, "before" = the working day before (the
+        // Friday), "after" = the working day after (the Monday). NextDue stays the plain date; Bills.Occurrences moves it.
+        [DataMember(EmitDefaultValue = false)] public string Weekend;
+        [DataMember(EmitDefaultValue = false)] public bool Holidays;
+        public bool Semi { get { return Days != null && Days.Length == 2; } }
+        public bool Income;   // not stored: true for the entries of FinData.Incomes (FinData.Fix sets it)
     }
 
     [DataContract] public class Budget : IExtensibleDataObject
@@ -137,6 +164,7 @@ namespace HallowFinancials
         [DataMember] public bool DecimalComma;
         [DataMember] public bool Flip;                    // the bank writes purchases as positive numbers
         [DataMember] public string AccountId;             // the account it was last imported into
+        [DataMember(EmitDefaultValue = false)] public int? Category, Split;   // 1.5: a category column (names), the export's Split column (null = none)
     }
 
     [DataContract] public class ImportRecord : IExtensibleDataObject
@@ -176,6 +204,8 @@ namespace HallowFinancials
         [DataMember] public SimpleFinState SimpleFin;
         [DataMember] public bool ForecastEveryday = true;                       // the forecast includes average everyday spending
         [DataMember] public List<PhoneDevice> Phones = new List<PhoneDevice>(); // 1.3: phones that send expenses, and what happened to them (PhoneExpenses.cs)
+        // 1.5: expected money in (pay) on a schedule - kept apart from Bills, so older versions (which would read them as bills paid out) skip them
+        [DataMember(EmitDefaultValue = false)] public List<Bill> Incomes = new List<Bill>();
 
         public void Fix()
         {
@@ -184,6 +214,8 @@ namespace HallowFinancials
             if (Mappings == null) Mappings = new List<CsvMapping>(); if (Imports == null) Imports = new List<ImportRecord>();
             if (CancelledSubs == null) CancelledSubs = new List<string>(); if (IgnoredSubs == null) IgnoredSubs = new List<string>(); if (NoLearn == null) NoLearn = new List<string>();
             if (Phones == null) Phones = new List<PhoneDevice>();
+            if (Incomes == null) Incomes = new List<Bill>();
+            foreach (var b in Incomes) b.Income = true;
             if (string.IsNullOrEmpty(HomeCurrency)) HomeCurrency = "USD";
             foreach (var d in Categorizer.DefaultCategories()) if (!Categories.Any(c => c.Id == d.Id)) Categories.Add(d);
         }

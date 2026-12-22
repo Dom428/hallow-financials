@@ -24,6 +24,9 @@
 // 1.3 (still payload format 1 - older phones ignore what they don't know): "ph": true on transactions added on the phone, and "phones": per
 // phone, the highest expense number this PC handled and what happened to each one (added / held / refused / dismissed / undone) - so the
 // phone stops showing them as waiting (PhoneExpenses.cs).
+// 1.5 (still payload format 1): a split transaction is one "txns" entry per part ("sp" = the transaction's id, "spt" = its whole amount, "spn" =
+// the number of parts); bills and scheduled pay ("income", a list shaped like "bills") may have "twice" (two days of the month), "weekend",
+// "holidays" and "dates" (the next dates, moved off weekends); subscriptions found twice a month have "twice" and "dates" ("days" = 15).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -147,35 +150,60 @@ namespace HallowFinancials
         public static Dictionary<string, object> Payload(FinData d, DateTime today, DateTime now)
         {
             today = today.Date;
-            var countable = new HashSet<Txn>(Spending.Countable(d));
-            var income = new HashSet<Txn>(Spending.Income(d));
+            var countable = Spending.IsCountable(d); var income = Spending.IsIncome(d);
             var accounts = d.Accounts.Select(a => (object)new Dictionary<string, object> {
                 { "id", a.Id }, { "name", a.Name }, { "type", a.Type }, { "currency", (a.Currency ?? "").ToUpperInvariant() }, { "balance", Num(Balances.Now(d, a)) },
                 { "bank", a.Bank }, { "mask", a.Mask }, { "closed", a.Closed } }).ToList();
             var cats = d.Categories.Select(c => (object)new Dictionary<string, object> { { "id", c.Id }, { "name", c.Name }, { "kind", c.Kind }, { "icon", c.Icon } }).ToList();
             var known = new HashSet<string>(d.Accounts.Select(a => a.Id));
             var all = d.Txns.Where(t => known.Contains(t.AccountId) && Dates.Parse(t.Date) != DateTime.MinValue).OrderByDescending(t => t.Date, StringComparer.Ordinal).ToList();
-            var txns = all.Take(MaxTxns).Select(t =>
+            // 1.5: a split goes as one entry per part (its amount and category, so even older phones add up each category right); the parts
+            // share "sp" (the transaction's id) and carry "spt" (the whole amount) and "spn" (how many parts) - a newer phone shows them as one
+            // row. The first part keeps the transaction's own id, the others get "<id>~2", "<id>~3"...
+            var txns = all.Take(MaxTxns).SelectMany(t =>
             {
-                var x = new Dictionary<string, object> { { "id", t.Id }, { "a", t.AccountId }, { "d", t.Date }, { "amt", Num(t.Amount) }, { "desc", t.Description }, { "cat", t.Category ?? "" },
-                    { "tr", t.IsTransfer }, { "s", countable.Contains(t) }, { "in", income.Contains(t) } };
-                if (PhoneExpenses.IsPhone(t)) x["ph"] = true;   // 1.3: added on the phone
-                return (object)x;
+                var parts = Splits.Parts(t).ToList(); var list = new List<object>();
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    var p = parts[i];
+                    var x = new Dictionary<string, object> { { "id", i == 0 ? t.Id : t.Id + "~" + (i + 1) }, { "a", t.AccountId }, { "d", t.Date }, { "amt", Num(p.Amount) }, { "desc", t.Description }, { "cat", p.Category ?? "" },
+                        { "tr", p.IsTransfer }, { "s", countable(p) }, { "in", income(p) } };
+                    if (PhoneExpenses.IsPhone(t)) x["ph"] = true;   // 1.3: added on the phone
+                    if (t.IsSplit) { x["sp"] = t.Id; x["spt"] = Num(t.Amount); x["spn"] = parts.Count; }
+                    list.Add(x);
+                }
+                return list;
             }).ToList();
             var budgets = d.Budgets.Select(b => (object)new Dictionary<string, object> { { "cat", b.Category }, { "monthly", Num(b.Monthly) }, { "rollover", b.Rollover }, { "since", b.Since ?? "" } }).ToList();
-            var bills = d.Bills.Select(b => (object)new Dictionary<string, object> {
-                { "id", b.Id }, { "name", b.Name }, { "amount", b.Amount.HasValue ? Num(b.Amount.Value) : null }, { "currency", string.IsNullOrEmpty(b.Currency) ? d.HomeCurrency : b.Currency.ToUpperInvariant() },
-                { "due", b.NextDue ?? "" }, { "repeat", string.IsNullOrEmpty(b.Repeat) ? "once" : b.Repeat }, { "paused", b.Paused }, { "cat", b.Category ?? "" }, { "remind", b.RemindDays } }).ToList();
-            var subs = Recurring.Find(d, today).Where(s => !s.Cancelled && !s.Stopped).Select(s => (object)new Dictionary<string, object> {
-                { "name", s.Name }, { "cat", s.Category ?? "" }, { "amount", Num(s.Amount) }, { "every", s.Every }, { "days", s.IntervalDays }, { "next", Iso(s.Next) },
-                { "yearly", Num(s.Yearly) }, { "bill", s.BillLike }, { "gaming", s.Gaming } }).ToList();
+            // 1.5: twice a month ("twice": the two days, 31 = the last day; "repeat" stays "monthly" for older phones), the weekend rule
+            // ("weekend": before / after, "holidays": US bank holidays too) and "dates": the next dates as moved, worked out here (62 days)
+            Func<Bill, Dictionary<string, object>> B = b =>
+            {
+                var x = new Dictionary<string, object> {
+                    { "id", b.Id }, { "name", b.Name }, { "amount", b.Amount.HasValue ? Num(b.Amount.Value) : null }, { "currency", string.IsNullOrEmpty(b.Currency) ? d.HomeCurrency : b.Currency.ToUpperInvariant() },
+                    { "due", b.NextDue ?? "" }, { "repeat", string.IsNullOrEmpty(b.Repeat) ? "once" : b.Repeat }, { "paused", b.Paused }, { "cat", b.Category ?? "" }, { "remind", b.RemindDays } };
+                if (b.Semi) x["twice"] = b.Days.ToList();
+                if (!string.IsNullOrEmpty(b.Weekend)) { x["weekend"] = b.Weekend; x["holidays"] = b.Holidays; }
+                if (b.Semi || !string.IsNullOrEmpty(b.Weekend)) x["dates"] = Bills.Occurrences(b, today, today.AddDays(62)).Select(Iso).ToList();
+                return x;
+            };
+            var bills = d.Bills.Select(b => (object)B(b)).ToList();
+            var pay = d.Incomes.Select(b => (object)B(b)).ToList();   // 1.5: scheduled pay (older phones don't read "income")
+            var subs = Recurring.Find(d, today).Where(s => !s.Cancelled && !s.Stopped).Select(s =>
+            {
+                var x = new Dictionary<string, object> {
+                    { "name", s.Name }, { "cat", s.Category ?? "" }, { "amount", Num(s.Amount) }, { "every", s.Every }, { "days", s.IntervalDays }, { "next", Iso(s.Next) },
+                    { "yearly", Num(s.Yearly) }, { "bill", s.BillLike }, { "gaming", s.Gaming } };
+                if (s.Semi) { x["twice"] = s.Days.ToList(); x["dates"] = Recurring.Expected(s, today.AddDays(-1), today.AddDays(62)).Select(Iso).ToList(); }   // 1.5 ("days" is 15)
+                return (object)x;
+            }).ToList();
             var nw = d.Accounts.Count == 0 ? new List<NetWorth.Point>() : NetWorth.Series(d, today, 13);
             var worth = nw.Select(p => (object)new Dictionary<string, object> { { "day", Iso(p.Day) }, { "assets", Num(p.Assets) }, { "debts", Num(p.Debts) } }).ToList();
             return new Dictionary<string, object> {
                 { "format", PayloadFormat }, { "app", "Hallow Financials " + Program.Version }, { "written", now.ToString("yyyy-MM-ddTHH:mm:ss", Inv) }, { "today", Iso(today) },
                 { "home", (d.HomeCurrency ?? "USD").ToUpperInvariant() }, { "accounts", accounts }, { "categories", cats }, { "txns", txns }, { "txnsLeftOut", Math.Max(0, all.Count - MaxTxns) },
                 { "oldest", all.Count == 0 ? "" : all[Math.Min(all.Count, MaxTxns) - 1].Date },
-                { "budgets", budgets }, { "bills", bills }, { "subs", subs }, { "netWorth", worth },
+                { "budgets", budgets }, { "bills", bills }, { "income", pay }, { "subs", subs }, { "netWorth", worth },
                 { "phones", PhoneExpenses.ForPhone(d) } };   // 1.3: what happened to the expenses each phone sent (it stops showing them as waiting)
         }
         public static string Json(object o) { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 16 }.Serialize(o); }

@@ -18,6 +18,8 @@ namespace HallowFinancials
         public decimal Amount; public decimal? Balance;
         public bool Duplicate; public string DuplicateOf;   // set by Dedup
         public string Problem;                               // a row that couldn't be read (shown, never imported)
+        public string Category = "";                         // 1.5: the category column (a name or id), "" = none
+        public List<SplitPart> Parts;                        // 1.5: lines with the same Split id joined: each part (Category = the name from the file)
     }
     public class Statement
     {
@@ -111,6 +113,9 @@ namespace HallowFinancials
                 if (m.Amount == m.Debit || m.Amount == m.Credit) m.Amount = -1;
                 if (m.Debit >= 0 && m.Credit >= 0) m.Amount = -1; else { m.Debit = -1; m.Credit = -1; }
                 m.Balance = Find(h, "balance", "running balance", "available balance", "saldo", "solde");
+                // 1.5: a category column (the CSV export writes names) and the export's Split column (lines with the same id are one transaction)
+                var cc = Find(h, "category", "kategorie", "categorie"); if (cc >= 0 && cc != m.Description && cc != m.Memo) m.Category = cc;
+                var sc = Find(h, "split", "split id"); if (sc >= 0 && sc != m.Description && sc != m.Memo && sc != cc) m.Split = sc;
             }
             var data = m.HasHeader ? rows.Skip(1).ToList() : rows;
             if (m.Date < 0) m.Date = FirstColumn(data, s => DetectDateFormat(new[] { s }) != null);
@@ -164,7 +169,7 @@ namespace HallowFinancials
         // rows -> incoming transactions with this mapping
         public static List<Incoming> Read(List<List<string>> rows, CsvMapping m)
         {
-            var list = new List<Incoming>();
+            var list = new List<Incoming>(); var groups = new Dictionary<string, Incoming>();
             foreach (var r in m.HasHeader ? rows.Skip(1) : rows)
             {
                 Func<int, string> F = c => c >= 0 && c < r.Count ? r[c] : "";
@@ -184,8 +189,23 @@ namespace HallowFinancials
                 decimal bal; if (m.Balance >= 0 && Money.TryParse(F(m.Balance), m.DecimalComma, out bal)) x.Balance = bal;
                 if (x.Date == null) { x.Date = ""; x.Problem = "the date \"" + F(m.Date) + "\" couldn't be read"; }
                 else if (!ok) x.Problem = "no amount";
+                x.Category = m.Category.HasValue ? F(m.Category.Value).Trim() : "";
+                // 1.5: the export's split lines: the first one stands for the transaction, the others are added to it as parts
+                var sid = m.Split.HasValue ? F(m.Split.Value).Trim() : "";
+                if (sid.Length > 0)
+                {
+                    Incoming head;
+                    if (groups.TryGetValue(sid, out head))
+                    {
+                        head.Parts.Add(new SplitPart { Category = x.Category, Amount = x.Amount }); head.Amount += x.Amount;
+                        if (head.Problem == null && x.Problem != null) head.Problem = x.Problem;
+                        continue;
+                    }
+                    x.Parts = new List<SplitPart> { new SplitPart { Category = x.Category, Amount = x.Amount } }; groups[sid] = x;
+                }
                 list.Add(x);
             }
+            foreach (var x in list) if (x.Parts != null && x.Parts.Count < 2) { x.Category = x.Parts[0].Category; x.Parts = null; }
             return list;
         }
         public static CsvMapping Remembered(FinData d, List<string> header)
@@ -366,6 +386,14 @@ namespace HallowFinancials
                 if (r.Problem != null) { res.Problems++; continue; }
                 if (r.Duplicate) { res.Duplicates++; continue; }
                 var t = new Txn { AccountId = accountId, Date = r.Date, Amount = r.Amount, Description = r.Description ?? "", Memo = r.Memo ?? "", FitId = r.FitId ?? "", ImportId = rec.Id };
+                // 1.5: a category from the file (a known name) and the export's splits come back as they were
+                var cat = Splits.CategoryId(d, r.Category);
+                if (cat.Length > 0 && cat != "transfers") { t.Category = cat; t.CatSource = "import"; }
+                if (r.Parts != null && r.Parts.Count > 1)
+                {
+                    var parts = r.Parts.Select(p => new SplitPart { Category = Splits.CategoryId(d, p.Category), Amount = p.Amount }).ToList();
+                    if (Splits.Check(t.Amount, parts) == null) { t.Splits = parts; t.Category = Splits.Biggest(parts); t.CatSource = Splits.Source; }
+                }
                 d.Txns.Add(t); added.Add(t);
             }
             Categorizer.Apply(d, added);

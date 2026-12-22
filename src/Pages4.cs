@@ -70,7 +70,7 @@ namespace HallowFinancials
             sp.Children.Add(Ui.Card(chart, 14)); sp.Children.Add(new Border { Height = 10 });
             var sw = Ui.Switch("Include average everyday spending (groceries, dining... not already a bill or subscription)", d.ForecastEveryday, v => { d.ForecastEveryday = v; Save(v ? "Everyday spending is in the estimate." : "Everyday spending is left out."); });
             sp.Children.Add(sw); sp.Children.Add(new Border { Height = 10 });
-            var rows = f.Events.Take(40).Select(e => new UIElement[] { W.Cell(Dates.Nice(Dates.Str(e.Day)), "Muted", true), W.Cell(e.Name), W.Cell(e.Kind == "bill" ? "bill" : e.Kind == "income" ? "regular income" : "recurring charge", "Muted"), W.MoneyText(e.Amount, Home) }).ToList();
+            var rows = f.Events.Take(40).Select(e => new UIElement[] { W.Cell(Dates.Nice(Dates.Str(e.Day)), "Muted", true), W.Cell(e.Name), W.Cell(e.Kind == "bill" ? "bill" : e.Kind == "pay" ? "pay (your schedule)" : e.Kind == "income" ? "regular income" : "recurring charge", "Muted"), W.MoneyText(e.Amount, Home) }).ToList();
             var eb = new StackPanel(); eb.Children.Add(Ui.Caps("Expected in the next " + fcDays + " days")); eb.Children.Add(new Border { Height = 6 });
             if (rows.Count == 0) eb.Children.Add(Ui.Muted("Nothing regular found yet - import a few months of statements.", 12));
             else eb.Children.Add(W.Table(new double[] { 120, 0, 160, 130 }, new[] { "Date", "What", "Kind", "Amount" }, rows));

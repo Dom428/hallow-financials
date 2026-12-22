@@ -52,17 +52,20 @@ namespace HallowFinancials
     public static class Spending
     {
         // what counts as spending: money out (refunds in a spending category net against it), not a transfer, not income, home currency
-        public static IEnumerable<Txn> Countable(FinData d)
+        // 1.5: a split counts part by part, each in its own category (Splits.Expand hands out one view per part)
+        public static IEnumerable<Txn> Countable(FinData d) { return Splits.Expand(d.Txns).Where(IsCountable(d)); }
+        public static Func<Txn, bool> IsCountable(FinData d)
         {
             var home = new HashSet<string>(d.Accounts.Where(a => NetWorth.Same(a.Currency, d.HomeCurrency)).Select(a => a.Id));
             var kinds = d.Categories.ToDictionary(c => c.Id, c => c.Kind);
-            return d.Txns.Where(t => home.Contains(t.AccountId) && !t.IsTransfer && Kind(kinds, t) == "spend" && !(t.Amount > 0 && string.IsNullOrEmpty(t.Category)));
+            return t => home.Contains(t.AccountId) && !t.IsTransfer && Kind(kinds, t) == "spend" && !(t.Amount > 0 && string.IsNullOrEmpty(t.Category));
         }
         static string Kind(Dictionary<string, string> k, Txn t) { string v; return k.TryGetValue(t.Category ?? "", out v) ? v : "spend"; }
-        public static IEnumerable<Txn> Income(FinData d)
+        public static IEnumerable<Txn> Income(FinData d) { return Splits.Expand(d.Txns).Where(IsIncome(d)); }
+        public static Func<Txn, bool> IsIncome(FinData d)
         {
             var home = new HashSet<string>(d.Accounts.Where(a => NetWorth.Same(a.Currency, d.HomeCurrency)).Select(a => a.Id));
-            return d.Txns.Where(t => home.Contains(t.AccountId) && !t.IsTransfer && (t.Category == "income" || (t.Amount > 0 && string.IsNullOrEmpty(t.Category))));
+            return t => home.Contains(t.AccountId) && !t.IsTransfer && (t.Category == "income" || (t.Amount > 0 && string.IsNullOrEmpty(t.Category)));
         }
         // category -> spent (positive number) in a month
         public static Dictionary<string, decimal> ByCategory(FinData d, string month)
@@ -118,7 +121,10 @@ namespace HallowFinancials
         {
             public string Key, Name, Category; public decimal Amount; public int IntervalDays; public string Every; public DateTime Last, Next;
             public int Count; public decimal Yearly; public bool Cancelled, Stopped, Income, Gaming, BillLike;
+            public int[] Days; public string Weekend = ""; public bool Holidays;   // 1.5: twice a month (IntervalDays = Semi)
+            public bool Semi { get { return Days != null; } }
         }
+        public const int Semi = 15;   // 1.5: IntervalDays of a twice-a-month one
         // the same merchant, a similar amount (within 20% of the usual), at a regular interval (weekly, fortnightly, monthly, quarterly,
         // yearly - with a few days' slack), at least 3 times (2 for yearly). Transfers aren't subscriptions.
         public static List<Found> Find(FinData d, DateTime today, bool income = false)
@@ -151,6 +157,8 @@ namespace HallowFinancials
             if (dates.Count < 2) return null;
             var gaps = new List<double>(); for (int i = 1; i < dates.Count; i++) gaps.Add((dates[i] - dates[i - 1]).TotalDays);
             var mg = Median(gaps.Select(x => (decimal)x).ToList());
+            // 1.5: twice a month (the 1st and 15th...) before "every 2 weeks", which it would otherwise be read as (and drift by a day or two)
+            if (mg >= 12 && mg <= 18) { var tw = DetectTwice(items, dates, gaps, today); if (tw != null) return tw; }
             foreach (var p in Periods)
             {
                 int period = p[0], slack = p[1];
@@ -173,8 +181,45 @@ namespace HallowFinancials
             }
             return null;
         }
+        // 1.5: the same two days each month (allowing for a weekend moving it to the Friday before or the Monday after), at least 6 payments
+        // over 3 months, at most one missed. The days tried: the ones seen, plus the 1st, the 15th and the last day.
+        static Found DetectTwice(List<Txn> items, List<DateTime> dates, List<double> gaps, DateTime today)
+        {
+            if (dates.Count < 6 || gaps.Any(g => g < 8 || g > 35) || gaps.Count(g => g > 22) > 1) return null;
+            var lastAmts = items.Skip(Math.Max(0, items.Count - 6)).Select(t => Math.Abs(t.Amount)).ToList();
+            if (lastAmts.Min() <= 0 || lastAmts.Max() / lastAmts.Min() > 1.25m) return null;
+            var seen = new HashSet<DateTime>(dates);
+            var cands = dates.GroupBy(x => x.Day).Where(g => g.Count() >= 2).Select(g => g.Key).Concat(new[] { 1, 15, TwiceMonthly.LastDay }).Distinct().OrderBy(x => x).ToList();
+            DateTime first = dates[0], last = dates[dates.Count - 1];
+            int[] best = null; string bestRule = null; bool bestHol = false; int bestHit = -1, bestMiss = int.MaxValue;
+            foreach (var a in cands) foreach (var b in cands)
+                {
+                    if (b <= a || b - a < 8) continue;
+                    var days = new[] { a, b };
+                    foreach (var rule in new[] { "", "before", "after" }) foreach (var hol in new[] { false, true })
+                        {
+                            if (rule == "" && hol) continue;
+                            var exp = TwiceMonthly.Plain(days, first.AddDays(-5)).Select(x => WorkDays.Adjust(x, rule, hol)).TakeWhile(x => x <= last.AddDays(5)).Where(x => x >= first && x <= last).ToList();
+                            int hit = exp.Count(seen.Contains), miss = exp.Count - hit;
+                            if (hit < dates.Count - (dates.Count >= 10 ? 1 : 0) || miss > 1) continue;
+                            if (hit > bestHit || (hit == bestHit && miss < bestMiss)) { best = days; bestRule = rule; bestHol = hol; bestHit = hit; bestMiss = miss; }
+                        }
+                }
+            if (best == null) return null;
+            var amt = Math.Abs(items[items.Count - 1].Amount);
+            var next = TwiceMonthly.Plain(best, today.Date.AddDays(-5)).Select(x => WorkDays.Adjust(x, bestRule, bestHol)).First(x => x >= today.Date);
+            return new Found { Amount = amt, IntervalDays = Semi, Every = "twice a month", Days = best, Weekend = bestRule, Holidays = bestHol, Last = last, Next = next, Count = items.Count,
+                Yearly = Math.Round(amt * 24, 2), Stopped = (today - last).TotalDays > 40 };
+        }
+        // 1.5: the expected dates of a found one after `after` up to `to`
+        public static IEnumerable<DateTime> Expected(Found s, DateTime after, DateTime to)
+        {
+            if (s.Semi) { foreach (var x in TwiceMonthly.Plain(s.Days, s.Next.AddDays(-5)).Select(x => WorkDays.Adjust(x, s.Weekend, s.Holidays)).TakeWhile(x => x <= to)) if (x > after && x >= s.Next) yield return x; yield break; }
+            for (var n = s.Next; n <= to; n = Step(n, s.IntervalDays)) if (n > after) yield return n;
+        }
+        public static DateTime Step(DateTime d, int period) { return period == 30 ? d.AddMonths(1) : period == 91 ? d.AddMonths(3) : period == 182 ? d.AddMonths(6) : period == 365 ? d.AddYears(1) : d.AddDays(period); }
         public static readonly string[] BillCats = { "rent", "utilities", "insurance", "bills", "fees" };
-        public static decimal PerYear(int period) { switch (period) { case 7: return 52; case 14: return 26; case 30: return 12; case 91: return 4; case 182: return 2; case 365: return 1; default: return 365m / period; } }
+        public static decimal PerYear(int period) { switch (period) { case 7: return 52; case 14: return 26; case Semi: return 24; case 30: return 12; case 91: return 4; case 182: return 2; case 365: return 1; default: return 365m / period; } }
         public static string Word(int period) { switch (period) { case 7: return "weekly"; case 14: return "every 2 weeks"; case 30: return "monthly"; case 91: return "quarterly"; case 182: return "twice a year"; default: return "yearly"; } }
         static decimal Median(List<decimal> v) { if (v.Count == 0) return 0; v = v.OrderBy(x => x).ToList(); int m = v.Count / 2; return v.Count % 2 == 1 ? v[m] : (v[m - 1] + v[m]) / 2; }
     }
@@ -186,36 +231,58 @@ namespace HallowFinancials
         {
             switch (repeat) { case "weekly": return d.AddDays(7); case "quarterly": return d.AddMonths(3); case "yearly": return d.AddYears(1); case "monthly": return d.AddMonths(1); default: return d; }
         }
-        // the due dates of a bill from `from` up to `to`
+        // 1.5: the plain date after d for this bill - twice a month goes to its next day of the two
+        public static DateTime Advance(Bill b, DateTime d)
+        {
+            if (b.Semi && TwiceMonthly.Valid(b.Days)) return TwiceMonthly.After(b.Days, d);
+            return Advance(d, b.Repeat);
+        }
+        static bool Once(Bill b) { return b.Repeat == "once" || string.IsNullOrEmpty(b.Repeat); }
+        // 1.5: a plain date moved by the bill's weekend rule
+        public static DateTime Moved(Bill b, DateTime d) { return WorkDays.Adjust(d, b.Weekend, b.Holidays); }
+        // the due dates of a bill from `from` up to `to` (1.5: twice a month, and moved off weekends by its rule)
         public static IEnumerable<DateTime> Occurrences(Bill b, DateTime from, DateTime to)
         {
             var d = Dates.Parse(b.NextDue); if (d == DateTime.MinValue || b.Paused) yield break;
             int guard = 0;
-            while (d <= to && guard++ < 1000)
+            while (d <= to.AddDays(7) && guard++ < 1000)
             {
-                if (d >= from) yield return d;
-                if (b.Repeat == "once" || string.IsNullOrEmpty(b.Repeat)) yield break;
-                d = Advance(d, b.Repeat);
+                var m = Moved(b, d);
+                if (m >= from && m <= to) yield return m;
+                if (Once(b)) yield break;
+                var n = Advance(b, d); if (n <= d) yield break;   // an unknown repeat never loops
+                d = n;
             }
         }
+        // 1.5: what the bill's repeat says, in words
+        public static string RepeatLabel(Bill b)
+        {
+            var r = b.Semi && TwiceMonthly.Valid(b.Days) ? TwiceMonthly.Label(b.Days) : Once(b) ? "once" : b.Repeat == "quarterly" ? "every 3 months" : b.Repeat;
+            return r;
+        }
+        public static string RuleLabel(Bill b) { return WorkDays.RuleLabel(b.Weekend, b.Holidays); }
+        // bills and scheduled pay together (the calendar and the upcoming lists)
+        public static IEnumerable<Bill> All(FinData d) { return d.Bills.Concat(d.Incomes); }
         // moves each repeating bill's next due date past today; a payment seen in your transactions (same merchant, near the date)
-        // marks it paid. Reminders only - nothing is ever paid by the app.
+        // marks it paid. Reminders only - nothing is ever paid by the app. 1.5: scheduled pay too (a payment in = "last paid").
         public static void Roll(FinData d, DateTime today)
         {
-            foreach (var b in d.Bills)
+            foreach (var b in All(d).ToList())
             {
                 var due = Dates.Parse(b.NextDue); if (due == DateTime.MinValue) continue;
                 if (!string.IsNullOrEmpty(b.Merchant))
                 {
-                    var paid = d.Txns.Where(t => t.Amount < 0 && Categorizer.MerchantKey(t.Description) == b.Merchant).OrderBy(t => t.Date).LastOrDefault();
+                    var paid = d.Txns.Where(t => (b.Income ? t.Amount > 0 : t.Amount < 0) && Categorizer.MerchantKey(t.Description) == b.Merchant).OrderBy(t => t.Date).LastOrDefault();
                     if (paid != null && string.CompareOrdinal(paid.Date, b.LastPaid ?? "") > 0) b.LastPaid = paid.Date;
                 }
-                if (b.Repeat == "once") continue;
+                if (Once(b)) continue;
                 int guard = 0;
-                while (due < today.Date && guard++ < 500) due = Advance(due, b.Repeat);
+                while (Moved(b, due) < today.Date && guard++ < 500) { var n = Advance(b, due); if (n <= due) break; due = n; }
                 b.NextDue = Dates.Str(due);
             }
         }
+        // 1.5: the next date (moved for a weekend) on or after today, MinValue if none
+        public static DateTime Next(Bill b, DateTime today) { return Occurrences(b, today.Date, today.Date.AddDays(800)).FirstOrDefault(); }
         public static List<Bill> DueSoon(FinData d, DateTime today, int days)
         {
             return d.Bills.Where(b => !b.Paused && Occurrences(b, today.Date, today.Date.AddDays(days)).Any()).OrderBy(b => b.NextDue).ToList();
@@ -253,12 +320,16 @@ namespace HallowFinancials
             var end = today.AddDays(days);
             foreach (var b in d.Bills.Where(b => !b.Paused && b.Amount.HasValue))
                 foreach (var o in Bills.Occurrences(b, today.AddDays(1), end)) r.Events.Add(new Event { Day = o, Name = b.Name, Amount = -Math.Abs(b.Amount.Value), Kind = "bill" });
+            // 1.5: scheduled pay (twice a month, weekend rule) - and found pay from the same payer isn't counted twice
+            foreach (var b in d.Incomes.Where(b => !b.Paused && b.Amount.HasValue))
+                foreach (var o in Bills.Occurrences(b, today.AddDays(1), end)) r.Events.Add(new Event { Day = o, Name = b.Name, Amount = Math.Abs(b.Amount.Value), Kind = "pay" });
             var billMerchants = new HashSet<string>(d.Bills.Where(b => !string.IsNullOrEmpty(b.Merchant)).Select(b => b.Merchant));
             var billNames = new HashSet<string>(d.Bills.Select(b => Categorizer.MerchantKey(b.Name)));
+            var payKeys = new HashSet<string>(d.Incomes.Where(b => !string.IsNullOrEmpty(b.Merchant)).Select(b => b.Merchant).Concat(d.Incomes.Select(b => Categorizer.MerchantKey(b.Name))));
             foreach (var s in Recurring.Find(d, today).Where(s => !s.Cancelled && !s.Stopped && !billMerchants.Contains(s.Key) && !billNames.Contains(s.Key)))
-                for (var n = s.Next; n <= end; n = Step(n, s.IntervalDays)) if (n > today) r.Events.Add(new Event { Day = n, Name = s.Name, Amount = -s.Amount, Kind = "recurring" });
-            foreach (var s in Recurring.Find(d, today, true).Where(s => !s.Cancelled && !s.Stopped))
-                for (var n = s.Next; n <= end; n = Step(n, s.IntervalDays)) if (n > today) r.Events.Add(new Event { Day = n, Name = s.Name, Amount = s.Amount, Kind = "income" });
+                foreach (var n in Recurring.Expected(s, today, end)) r.Events.Add(new Event { Day = n, Name = s.Name, Amount = -s.Amount, Kind = "recurring" });
+            foreach (var s in Recurring.Find(d, today, true).Where(s => !s.Cancelled && !s.Stopped && !payKeys.Contains(s.Key)))
+                foreach (var n in Recurring.Expected(s, today, end)) r.Events.Add(new Event { Day = n, Name = s.Name, Amount = s.Amount, Kind = "income" });
             if (d.ForecastEveryday) r.Everyday = Everyday(d, today);
             r.Events = r.Events.OrderBy(e => e.Day).ToList();
             decimal bal = r.Start; r.Low = bal; r.LowDay = today;
@@ -271,7 +342,6 @@ namespace HallowFinancials
             }
             return r;
         }
-        static DateTime Step(DateTime d, int period) { return period == 30 ? d.AddMonths(1) : period == 91 ? d.AddMonths(3) : period == 182 ? d.AddMonths(6) : period == 365 ? d.AddYears(1) : d.AddDays(period); }
         // average daily spending of the last 90 days that isn't a recurring charge or a bill (from any account - card spending gets paid from cash)
         public static decimal Everyday(FinData d, DateTime today)
         {
@@ -321,7 +391,9 @@ namespace HallowFinancials
         public static List<Row> Rows(FinData d)
         {
             var gamingCats = new HashSet<string>(d.Categories.Where(c => c.Gaming).Select(c => c.Id));
-            return Spending.Countable(d).Select(t => new Row { Txn = t, Hit = Classify(t.Description + " " + t.Memo) ?? (gamingCats.Contains(t.Category) ? new Hit { Platform = "Other", Kind = "Store" } : null) })
+            // 1.5: a part of a split counts only when its own category is a gaming one (the store name alone would pull in every part)
+            return Spending.Countable(d).Select(t => new Row { Txn = t, Hit = Splits.IsPartView(t) ? (gamingCats.Contains(t.Category) ? Classify(t.Description + " " + t.Memo) ?? new Hit { Platform = "Other", Kind = "Store" } : null)
+                : Classify(t.Description + " " + t.Memo) ?? (gamingCats.Contains(t.Category) ? new Hit { Platform = "Other", Kind = "Store" } : null) })
                 .Where(r => r.Hit != null).ToList();
         }
         public static Dictionary<string, decimal> ByMonth(List<Row> rows) { return rows.GroupBy(r => r.Txn.Month).ToDictionary(g => g.Key, g => -g.Sum(r => r.Txn.Amount)); }

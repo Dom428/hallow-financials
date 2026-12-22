@@ -8,6 +8,21 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.5
+- Split transactions: in a transaction's category list pick "Split across categories..." and put
+  each part in its own category (groceries and household things from one shop). What's left to
+  put in a part is shown as you type; the parts must add up to the transaction. A split stays one
+  row with a "Split" marker that opens to show its parts. Budgets, Insights, the charts, the Gamer
+  view, the category filter and the CSV export count each part in its own category. Undo is there
+  after each change; "Remove split" puts it back in one category.
+- The CSV export writes a split as one line per part sharing an id (a new "Split" column); importing
+  that file joins them again. Older exports and your bank's files load as before.
+- Pay twice a month: Bills is now "Bills, pay and reminders". Add pay (or "Add to the schedule" for
+  pay it found), and any bill or pay can repeat twice a month - the 1st and 15th, the 15th and the
+  last day, or any two days - and move off a weekend to the working day before (Friday) or after
+  (Monday), optionally skipping US bank holidays. The forecast, a five-week calendar and the
+  upcoming lists use it. Pay on the 1st and 15th is now found as twice a month, not every 2 weeks.
+
 WHAT'S NEW IN 1.4
 - Off-PC backup: Settings > Off-PC backup > pick a USB drive (recognised by its own ID, whatever
   drive letter it gets), a NAS or network folder, or any folder. Your encrypted vault - exactly as
@@ -18,6 +33,7 @@ WHAT'S NEW IN 1.4
   create-vault screen can start from a backup.
 - Change sync folder (Settings > Phone copy): copies the phone copy and its outbox to the new folder,
   checks them and switches; then pick both again on the phone. The old folder is left as it was.
+
 WHAT'S NEW IN 1.3
 - Expenses added on your phone (Hallow Financials for Android 1.2 > Add expense) come in by themselves:
   they arrive sealed through "Hallow Financials phone outbox.hfoutbox" next to the phone copy, are

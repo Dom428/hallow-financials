@@ -86,7 +86,7 @@ namespace HallowFinancials
             }
             BuildPage();
         }
-        static CsvMapping Clone(CsvMapping m) { return new CsvMapping { Name = m.Name, Signature = m.Signature, Delimiter = m.Delimiter, HasHeader = m.HasHeader, Date = m.Date, Description = m.Description, Amount = m.Amount, Debit = m.Debit, Credit = m.Credit, Balance = m.Balance, Memo = m.Memo, DateFormat = m.DateFormat, DecimalComma = m.DecimalComma, Flip = m.Flip, AccountId = m.AccountId }; }
+        static CsvMapping Clone(CsvMapping m) { return new CsvMapping { Name = m.Name, Signature = m.Signature, Delimiter = m.Delimiter, HasHeader = m.HasHeader, Date = m.Date, Description = m.Description, Amount = m.Amount, Debit = m.Debit, Credit = m.Credit, Balance = m.Balance, Memo = m.Memo, DateFormat = m.DateFormat, DecimalComma = m.DecimalComma, Flip = m.Flip, AccountId = m.AccountId, Category = m.Category, Split = m.Split }; }
 
         FrameworkElement CsvWizard()
         {
@@ -105,6 +105,9 @@ namespace HallowFinancials
             else { g.Children.Add(col("Debit (money out)", m.Debit, v => m.Debit = v)); g.Children.Add(col("Credit (money in)", m.Credit, v => m.Credit = v)); }
             g.Children.Add(col("Balance (optional)", m.Balance, v => m.Balance = v));
             g.Children.Add(col("Memo (optional)", m.Memo, v => m.Memo = v));
+            // 1.5: a category column (names) and the Split column of Hallow Financials' own export (lines with the same id = one split transaction)
+            g.Children.Add(col("Category (optional)", m.Category ?? -1, v => m.Category = v < 0 ? (int?)null : v));
+            if (m.Split.HasValue) g.Children.Add(col("Split id (optional)", m.Split.Value, v => m.Split = v < 0 ? (int?)null : v));
             box.Children.Add(g);
             var g2 = new WrapPanel();
             var fmts = new List<string[]> { new[] { "", "Detect" } }; fmts.AddRange(Csv.DateFormats.Select(f => new[] { f, f.ToLowerInvariant() }));
@@ -128,7 +131,7 @@ namespace HallowFinancials
             var prow = new List<UIElement[]>();
             foreach (var r in rows.Take(8))
                 prow.Add(new UIElement[] { W.Cell(r.Date.Length > 0 ? Dates.Nice(r.Date) : "?", "Muted", true), W.Cell(r.Description), W.MoneyText(r.Amount, acct == null ? Home : d.AccountById(acct).Currency),
-                    W.Cell(r.Problem != null ? "can't read: " + r.Problem : r.Duplicate ? "already here - skipped" : "new", r.Problem != null ? "Red" : r.Duplicate ? "Amber" : "Green") });
+                    W.Cell(r.Problem != null ? "can't read: " + r.Problem : r.Duplicate ? "already here - skipped" : r.Parts != null ? "new \u00B7 split in " + r.Parts.Count : "new", r.Problem != null ? "Red" : r.Duplicate ? "Amber" : "Green") });
             box.Children.Add(Ui.Card(W.Table(new double[] { 120, 0, 130, 220 }, new[] { "Date", "Description", "Amount", "Status" }, prow), 0));
             box.Children.Add(Ui.Muted(rows.Count + " rows: " + ok + " new, " + dup + " already here, " + bad + " can't be read" + (rows.Count > 8 ? " (the first 8 shown)" : ""), 11.5, 10));
             if (m.Date < 0 || (m.Amount < 0 && m.Debit < 0 && m.Credit < 0)) box.Children.Add(Ui.T("Pick the date and amount columns first.", 12, false, Ui.R("Amber"), 8));

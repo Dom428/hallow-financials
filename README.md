@@ -7,6 +7,20 @@ Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts
 website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
 never pays anything and never tells you what to buy or sell. Light and dark mode.
 
+**New in 1.5:** **split transactions** and **pay twice a month**. On the Transactions page, pick **Split across categories...** in a
+transaction's category list and put each part in its own category (groceries and household things from one shop, say) - what's still
+to put in a part is shown as you type, and **The rest** fills it in; the parts must add up to the transaction exactly. A split stays
+**one row** with a **Split** marker that opens to show its parts, and budgets, Insights, the charts, the Gamer view, the category filter
+and the CSV export count **each part in its own category** (balances and duplicates still see the one transaction the bank sent).
+**Undo** is right there after each change, and **Remove split** puts it back in one category. The CSV export writes one line per part
+with a shared id in a new **Split** column, and importing that file joins them again (older exports and banks' files load as before).
+**Bills** is now **Bills, pay and reminders**: **Add pay** (or **Add to the schedule** on pay it found) for money coming in, and any bill
+or pay can repeat **twice a month** - the 1st and 15th, the 15th and the last day, or any two days - and move off a weekend to **the
+working day before (Friday)** or **after (Monday)**, optionally skipping US bank holidays too. Pay that already comes on the 1st and
+15th is now found as twice a month (not every 2 weeks, so the forecast no longer drifts). The **forecast**, a new five-week
+**calendar** on the Bills page and the **upcoming** lists all use it. Older versions and older phones still open the vault
+(a twice-a-month bill reads as monthly there; pay on the schedule is skipped).
+
 **New in 1.4:** **off-PC backup**. Settings > Off-PC backup > pick **a USB drive** (recognised by its own volume ID, whatever drive letter
 it gets), **a NAS or network folder**, or any other folder. Hallow Financials then copies your **encrypted vault - exactly as it's stored,
 never a readable export** - into a `Hallow Financials backups` folder there whenever it can be reached (a USB drive moments after it's plugged
@@ -68,14 +82,16 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 - **Categories**: Groceries, Dining, Bills, Rent/Mortgage, Transport, Shopping, Subscriptions, Games, Entertainment, Health,
   Utilities, Insurance, Travel, Income, Transfers and more. **Rules**: description contains / regex / amount range (optionally
   for one account) -> category. When you change a category it asks **"always categorise like this?"** and learns a rule; ones you
-  set by hand never change. **Transfers between your own accounts** (money out of one, the same amount into another within a few
+  set by hand never change. **Split transactions (1.5)**: one transaction across several categories, each part counted in its own.
+  **Transfers between your own accounts** (money out of one, the same amount into another within a few
   days - card payments too) are paired and **kept out of spending and income**.
 - **Insights**: spending by category (donut) and by month (bars), **month vs last month** per category, **top merchants** -
   every chart also lists its numbers as text and has an accessible description.
 - **Subscription finder**: the same merchant, a similar amount, a regular interval (weekly to yearly; one missed payment is fine;
   amounts that swing, like fuel, aren't subscriptions). Each with its **yearly cost** and **next expected date**. **Mark as
   cancelled** and it stops counting; **Make a bill** turns it into a reminder. Rent and utilities are listed apart as regular bills.
-- **Bills and reminders**: due dates (once, weekly, monthly, quarterly, yearly) with a reminder a few days before through
+- **Bills, pay and reminders**: due dates (once, weekly, twice a month, monthly, quarterly, yearly - 1.5: twice a month on any two days,
+  moved to the working day before or after a weekend or US bank holiday if you like), pay on a schedule, a five-week calendar, and a reminder a few days before through
   **Hallow Hub's notify** (or its own tray icon). The reminder says how many bills are due - never amounts or names - and works
   even while the vault is locked. **Reminders only: nothing is ever paid.**
 - **Budgets** per category with progress bars (green / amber / red) and optional **rollover** of leftovers (overspending isn't carried).
@@ -95,7 +111,8 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
   folder or any folder - automatic when reachable, every copy read back and compared, the newest N kept (only this vault's own
   `vault-<id>-<time>.hfvault` files are ever removed), **Back up now**, a reminder after 30 days, and **Restore from a backup** (the
   current vault is kept as `backups\before-restore-<time>.hfvault` first). It works while the vault is locked - no key is needed to copy it.
-- **Export**: your transactions as **CSV** (spreadsheet formulas neutralised), or the whole vault as an **encrypted backup** under a
+- **Export**: your transactions as **CSV** (spreadsheet formulas neutralised; a split is a line per part sharing an id in the Split column,
+  and the CSV import joins them back), or the whole vault as an **encrypted backup** under a
   password you pick (Argon2id + AES-256-GCM) that **Restore** opens on any PC with just that password.
 
 | | |
@@ -147,11 +164,11 @@ Windows' own C# compiler (.NET Framework 4.8), nothing to install:
 .\build.ps1 -Tests   # + tests\FinancialsTests.exe
 ```
 
-`tests\FinancialsTests.exe` runs ~385 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
+`tests\FinancialsTests.exe` runs ~460 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
 HKDF vectors, the vault file (wrong password, tampering, nonces, the Secret Key, backups, Windows Hello via a stub), CSV mapping
 (US, European, no header), OFX / QFX in four bank styles, duplicates, transfers, rules and learning, recurring charges on
 synthetic histories, budgets, the forecast, net worth, bills, the Gamer view, SimpleFIN claim + sync against a local stand-in,
-light-mode contrast, the phone copy (field by field against the PC's own numbers, wrong password / Secret Key, tampered, cut-off and other-format files, a password change, the folder write, the debounced write and the write on lock), the phone outbox and expenses from the phone (the file format, half-synced and conflict copies, sealed records, every check, held / add anyway / dismiss, undo, the answers in the phone copy, the bank's later row as a duplicate, and an expense end to end through a test copy), and off-PC backup (stand-in USB drives and a NAS as temp folders: found by volume ID under any letter, byte-for-byte copies that open like the vault, the read-back check, keeping the newest N without touching other files, waiting / due / failed, the status contract, restore of an earlier copy, Change sync folder copying and checking while the old folder stays byte-for-byte the same), and the family pipe of a headless test copy (including a drive unplugged, plugged back in and backed up, the 30-day reminder and `open backup`). `HallowFinancials.exe --snap <folder>` renders every page in
+light-mode contrast, the phone copy (field by field against the PC's own numbers, wrong password / Secret Key, tampered, cut-off and other-format files, a password change, the folder write, the debounced write and the write on lock), the phone outbox and expenses from the phone (the file format, half-synced and conflict copies, sealed records, every check, held / add anyway / dismiss, undo, the answers in the phone copy, the bank's later row as a duplicate, and an expense end to end through a test copy), and off-PC backup (stand-in USB drives and a NAS as temp folders: found by volume ID under any letter, byte-for-byte copies that open like the vault, the read-back check, keeping the newest N without touching other files, waiting / due / failed, the status contract, restore of an earlier copy, Change sync folder copying and checking while the old folder stays byte-for-byte the same), split transactions (by category everywhere, the editor's sums, undo, never a transfer, the CSV export and import round trip, older files, the vault, backup and phone copy), twice-a-month pay and bills (the weekend and US bank holiday moves, the last day, rolling forward, finding pay on the 1st and 15th, the forecast not counting it twice, the phone copy), and the family pipe of a headless test copy (including a drive unplugged, plugged back in and backed up, the 30-day reminder and `open backup`). `HallowFinancials.exe --snap <folder>` renders every page in
 dark and light with the made-up household, off-screen.
 
 Icons: [Font Awesome Free](https://fontawesome.com) (CC BY 4.0).

@@ -100,7 +100,7 @@ namespace HallowFinancials
             int n = 0; var rules = Ordered(d).ToList();
             foreach (var t in txns)
             {
-                if (t.CatSource == "manual" || t.TransferId != null) continue;
+                if (t.CatSource == "manual" || t.TransferId != null || t.IsSplit) continue;   // 1.5: a split keeps its parts
                 var r = rules.FirstOrDefault(x => Matches(x, t));
                 string cat, src;
                 if (r != null) { cat = r.Category; src = r.Learned ? "learned" : "rule"; }
@@ -121,7 +121,7 @@ namespace HallowFinancials
         }
         public static void SetCategory(FinData d, Txn t, string category)
         {
-            t.Category = category; t.CatSource = "manual";
+            t.Splits = null; t.Category = category; t.CatSource = "manual";   // 1.5: one category again (a split is undone by Splits.Clear)
             if (category != "transfers" && t.TransferId != null) Transfers.Unpair(d, t);
         }
         // "always categorise like this": a learned rule (description contains the merchant) and the others from that merchant follow
@@ -131,7 +131,7 @@ namespace HallowFinancials
             d.Rules.Add(new Rule { Kind = "contains", Text = merchantKey, Category = category, Learned = true, Created = DateTime.Now.ToString("s") });
             d.NoLearn.Remove(merchantKey);
             int n = 0;
-            foreach (var t in d.Txns.Where(x => x.CatSource != "manual" && x.TransferId == null && MerchantKey(x.Description) == merchantKey))
+            foreach (var t in d.Txns.Where(x => x.CatSource != "manual" && x.TransferId == null && !x.IsSplit && MerchantKey(x.Description) == merchantKey))
             { if (t.Category != category) n++; t.Category = category; t.CatSource = "learned"; }
             return n;
         }
@@ -145,7 +145,7 @@ namespace HallowFinancials
         public static int Detect(FinData d, int maxDays = 4)
         {
             int made = 0;
-            var open = d.Txns.Where(t => t.TransferId == null && t.CatSource != "manual" || t.TransferId == null && t.Category == "transfers").ToList();
+            var open = d.Txns.Where(t => !t.IsSplit && (t.TransferId == null && t.CatSource != "manual" || t.TransferId == null && t.Category == "transfers")).ToList();   // 1.5: never a split
             var outs = open.Where(t => t.Amount < 0).OrderBy(t => t.Date).ToList();
             var ins = open.Where(t => t.Amount > 0).GroupBy(t => t.Amount).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Date).ToList());
             foreach (var o in outs)

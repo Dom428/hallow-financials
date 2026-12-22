@@ -16,12 +16,15 @@ namespace HallowFinancials
         public static string Csv(FinData d)
         {
             var sb = new StringBuilder();
-            sb.Append("Date,Account,Description,Memo,Amount,Currency,Category,Transfer,Note\r\n");
+            // 1.5: a split is one line per part (its amount and category), the parts sharing the transaction's id in the Split column; a
+            // transaction that isn't split leaves it empty. Importing the file back joins lines with the same Split id into one transaction.
+            sb.Append("Date,Account,Description,Memo,Amount,Currency,Category,Transfer,Note,Split\r\n");
             foreach (var t in d.Txns.OrderBy(t => t.Date))
             {
                 var a = d.AccountById(t.AccountId);
-                sb.Append(string.Join(",", new[] { t.Date, Q(Cell(a == null ? "" : a.Name)), Q(Cell(t.Description)), Q(Cell(t.Memo)), t.Amount.ToString("0.00", CultureInfo.InvariantCulture),
-                    a == null ? "" : a.Currency, Q(d.CatName(t.Category)), t.IsTransfer ? "yes" : "", Q(Cell(t.Note)) })).Append("\r\n");
+                foreach (var p in Splits.Parts(t))
+                    sb.Append(string.Join(",", new[] { t.Date, Q(Cell(a == null ? "" : a.Name)), Q(Cell(t.Description)), Q(Cell(t.Memo)), p.Amount.ToString("0.00", CultureInfo.InvariantCulture),
+                        a == null ? "" : a.Currency, Q(Cell(d.CatName(p.Category))), p.IsTransfer ? "yes" : "", Q(Cell(p.Note)), t.IsSplit ? t.Id : "" })).Append("\r\n");
             }
             return sb.ToString();
         }

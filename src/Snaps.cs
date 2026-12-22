@@ -74,6 +74,25 @@ namespace HallowFinancials
             MainWindow.SnapOldPhoneFolder = @"C:\Users\Example\Dropbox\Hallow Financials"; w.Show("settings"); Snap.Save(w, F("settings-phone-moved"), 1300, 0); Snap.Save(w, F("settings-phone-moved-narrow"), 1040, 0);
             MainWindow.SnapOldPhoneFolder = null;
             MainWindow.SnapPhoneFolder = null;
+            // 1.5: a split transaction (a grocery run with household things and vitamins in it) shown with its parts and the undo bar, the
+            // category filter finding it by a part, the split editor with something still to put in a part; pay twice a month on the Bills page
+            // (found first, then on the schedule, moved to the Friday before a weekend), its editor, the calendar, the forecast and the overview
+            var gl = sd.Txns.Where(t => t.Description.StartsWith("GREEN LEAF") && t.Amount < -60m).OrderByDescending(t => t.Date).First();
+            var glu = Splits.Set(sd, gl, new List<SplitPart> { new SplitPart { Category = "groceries", Amount = gl.Amount + 22.50m }, new SplitPart { Category = "shopping", Amount = -12.50m, Note = "Kitchen towels" }, new SplitPart { Category = "health", Amount = -10m, Note = "Vitamins" } });
+            w.Show("transactions"); w.SnapSplit(gl, glu); Snap.Save(w, F("transactions-split"), 1300, 860); Snap.Save(w, F("transactions-split-narrow"), 1040, 700);
+            w.SnapSplit(gl, null); w.SnapCategoryFilter("health"); Snap.Save(w, F("transactions-split-filter"), 1300, 700); w.SnapClear();
+            var other = sd.Txns.Where(t => t.Amount < -20m && !t.IsTransfer && !t.IsSplit).OrderByDescending(t => t.Date).First();
+            w.SnapSplitEditor(other, new[] { new[] { other.Category, "20.00", "" }, new[] { "shopping", "", "Gift wrap" }, new[] { "", "", "" } });
+            Snap.Save(w, F("transactions-split-editor"), 1300, 860); Snap.Save(w, F("transactions-split-editor-narrow"), 1040, 760); w.SnapClear();
+            w.Show("bills"); Snap.Save(w, F("bills-pay-found"), 1300, 0);
+            var payDays = new[] { 1, 15 };
+            var pay = new Bill { Name = "Acme Works pay", Amount = 2150m, Currency = "USD", Days = payDays, Repeat = "monthly", Weekend = "before", Holidays = true, Category = "income", Income = true, Merchant = Categorizer.MerchantKey("ACME WORKS PAYROLL"), NextDue = Dates.Str(TwiceMonthly.OnOrAfter(payDays, today)), RemindDays = 0 };
+            sd.Incomes.Add(pay);
+            w.Show("bills"); Snap.Save(w, F("bills-pay"), 1300, 0); Snap.Save(w, F("bills-pay-narrow"), 1040, 0);
+            w.SnapEditBill(pay); Snap.Save(w, F("bills-pay-edit"), 1300, 0); Snap.Save(w, F("bills-pay-edit-narrow"), 1040, 0); w.SnapClear();
+            w.Show("forecast"); Snap.Save(w, F("forecast-pay"), 1300, 0);
+            w.Show("overview"); Snap.Save(w, F("overview-pay"), 1300, 860);
+            sd.Incomes.Clear(); Splits.Restore(sd, glu);
             // an empty vault (first run)
             c.V = Vault.Pretend(FinData.NewDefault()); w.Show("overview"); Snap.Save(w, F("overview-empty"), 1300, 820);
             // the dialogs
@@ -107,9 +126,13 @@ namespace HallowFinancials
     public partial class MainWindow
     {
         public void SnapKit(string key) { kit = key; Rebuild(); }
-        public void SnapClear() { ResetPageState(); newAccount = false; newBill = false; newBudget = false; newRule = false; newTxn = false; showKey = false; BuildPage(); }
+        public void SnapClear() { ResetPageState(); newAccount = false; newBill = false; newPay = false; newBudget = false; newRule = false; newTxn = false; showKey = false; BuildPage(); }
         public void SnapLearn(string key, string cat, string name, int others) { learn = new[] { key, cat, name, others.ToString() }; BuildPage(); }
         public void SnapForecast(int days) { fcDays = days; BuildPage(); }
+        public void SnapSplit(Txn open, Splits.Undo undo) { openSplits.Clear(); if (open != null) openSplits.Add(open.Id); splitUndo = undo; BuildPage(); }   // 1.5
+        public void SnapSplitEditor(Txn t, string[][] rows) { OpenSplitEditor(t); if (rows != null) splitRows = rows.ToList(); BuildPage(); }
+        public void SnapCategoryFilter(string cat) { catFilter = cat; BuildPage(); }
+        public void SnapEditBill(Bill b) { editBill = b; newBill = newPay = false; BuildPage(); }
         public void SnapEdit(string what)
         {
             if (what == "account") editAccount = c.D.Accounts[0];
