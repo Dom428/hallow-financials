@@ -18,6 +18,6 @@
 | Exchange rates for accounts in other currencies | Fetching rates means sending requests to a rates service; 1.0 keeps other-currency accounts separate (listed, not summed). A manual rate per currency could come first. |
 | Split transactions | One purchase across two categories. |
 | Investment holdings | Deliberately not in scope: balances only, no prices, no performance, no advice. |
-| Hallow Hub card | Hub can already read `status.json` (locked, last import, bills due soon); a card is Hub's job. |
+| ~~Hallow Hub card~~ | Done: Hub has a Financials card. |
 | Semi-monthly pay (1st and 15th) in the forecast | 1.0 reads it as "every 2 weeks", so the expected dates drift by a day or two. |
 | Receipts / attachments | Would grow the vault a lot; later, with a size cap. |
