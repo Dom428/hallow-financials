@@ -35,7 +35,7 @@ namespace HallowFinancials
                 var rr = r; var a = d.AccountById(r.AccountId); DateTime w; var when = DateTime.TryParse(r.When, CultureInfo.InvariantCulture, DateTimeStyles.None, out w) ? w.ToString("d MMM yyyy HH:mm", CultureInfo.InvariantCulture) : r.When;
                 var undo = Ui.Btn("Undo", () =>
                 {
-                    if (!Dialogs.Confirm(this, "Undo this import?", "The " + rr.Added + " transactions it added are removed (changes you made to them too).", "Undo import", true)) return;
+                    if (!Dialogs.Confirm(this, "Undo this import?", "The " + rr.Added + " transactions it added are removed (changes you made to them too" + (d.Txns.Any(t => t.ImportId == rr.Id && t.Receipts != null) ? ", and the receipts you added to them" : "") + ").", "Undo import", true)) return;
                     var n = Importer.Undo(d, rr.Id); Save("Removed " + n + " transactions.");
                 }); undo.Padding = new Thickness(8, 2, 8, 2);
                 if (!d.Txns.Any(t => t.ImportId == r.Id)) undo.IsEnabled = false;

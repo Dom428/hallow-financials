@@ -71,10 +71,15 @@ namespace HallowFinancials
         // 1.5: a split - the parts (each in its own category) add up to Amount; null = not split. Category then holds the biggest part's
         // category (what older versions show), CatSource is "split" so rules, learning and transfer pairing leave it alone (Splits.cs).
         [DataMember(EmitDefaultValue = false)] public List<SplitPart> Splits;
+        // 1.6: receipts kept with it (Receipts.cs; the files are beside the vault); null = none
+        [DataMember(EmitDefaultValue = false)] public List<ReceiptRef> Receipts;
+        // 1.6, never stored: set only on a copy converted to the home currency (Rates.InHome) - the real amount and its currency
+        public decimal? Original; public string OriginalCurrency;
         [OnDeserialized] void Fix(StreamingContext c)
         {
             foreach (var f in new[] { "AccountId", "Date", "Description", "Memo", "FitId", "Category", "CatSource", "ImportId", "Note" }) { var p = GetType().GetField(f); if (p.GetValue(this) == null) p.SetValue(this, ""); }
             if (Splits != null) { Splits.RemoveAll(x => x == null); if (Splits.Count == 0) Splits = null; }
+            if (Receipts != null) { Receipts.RemoveAll(x => x == null); if (Receipts.Count == 0) Receipts = null; }
         }
         public DateTime When { get { return Dates.Parse(Date); } }
         public string Month { get { return Date.Length >= 7 ? Date.Substring(0, 7) : ""; } }
@@ -206,6 +211,9 @@ namespace HallowFinancials
         [DataMember] public List<PhoneDevice> Phones = new List<PhoneDevice>(); // 1.3: phones that send expenses, and what happened to them (PhoneExpenses.cs)
         // 1.5: expected money in (pay) on a schedule - kept apart from Bills, so older versions (which would read them as bills paid out) skip them
         [DataMember(EmitDefaultValue = false)] public List<Bill> Incomes = new List<Bill>();
+        // 1.6: your own exchange rates (Rates.cs), and receipt files nothing refers to any more (Receipts.Sweep deletes them after 15 days)
+        [DataMember(EmitDefaultValue = false)] public List<RateEntry> Rates = new List<RateEntry>();
+        [DataMember(EmitDefaultValue = false)] public List<ReceiptGone> ReceiptsGone = new List<ReceiptGone>();
 
         public void Fix()
         {
@@ -216,6 +224,8 @@ namespace HallowFinancials
             if (Phones == null) Phones = new List<PhoneDevice>();
             if (Incomes == null) Incomes = new List<Bill>();
             foreach (var b in Incomes) b.Income = true;
+            if (Rates == null) Rates = new List<RateEntry>(); Rates.RemoveAll(r => r == null);
+            if (ReceiptsGone == null) ReceiptsGone = new List<ReceiptGone>(); ReceiptsGone.RemoveAll(r => r == null);
             if (string.IsNullOrEmpty(HomeCurrency)) HomeCurrency = "USD";
             foreach (var d in Categorizer.DefaultCategories()) if (!Categories.Any(c => c.Id == d.Id)) Categories.Add(d);
         }

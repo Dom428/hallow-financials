@@ -8,6 +8,22 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.6
+- Receipts: click the paperclip on a transaction, or drop a file on its row, to keep pictures (JPG,
+  PNG, WebP if Windows can read it) and PDFs with it. They're encrypted like the vault, in separate
+  files beside it. Pictures are saved again without the location, camera and time a phone hides in
+  them, and scaled down when they're over 2400 pixels; PDFs are kept exactly as they are. At most
+  10 MB each, 20 on a transaction, 500 MB in all. View, Save a copy (an ordinary, readable file), or
+  remove with Undo (the file is deleted 15 days later). "Has a receipt" filters the list. The
+  encrypted backup and the off-PC backup include them. A backup with receipts needs 1.6 to restore;
+  older backups restore as always.
+- Your own exchange rates: Settings > Exchange rates > type what one euro (pound, yen...) is worth in
+  your home currency, and the date. Accounts in that currency then count in net worth, spending,
+  budgets, insights and the forecast, marked as converted with the rate and its date; a gentle hint
+  comes when a rate is over 90 days old. Nothing is looked up online and the amounts themselves never
+  change. Without a rate those accounts are listed but not added, as before.
+- Switches, tabs and option buttons work for screen readers and other accessibility tools.
+
 WHAT'S NEW IN 1.5
 - Split transactions: in a transaction's category list pick "Split across categories..." and put
   each part in its own category (groceries and household things from one shop). What's left to
@@ -88,6 +104,8 @@ WHAT IT DOES
 - Net worth over time, and a cash-flow forecast for 30 / 60 / 90 days - clearly an ESTIMATE.
 - Gamer view: games, in-game currency, skins and gaming subscriptions (Game Pass, PS Plus, Nitro,
   Steam, Epic...) per month and per year.
+- Receipts (pictures and PDFs) kept with a transaction, encrypted beside the vault.
+- Your own typed exchange rates, so accounts in other currencies count in the totals.
 - Off-PC backup of the encrypted vault to a USB drive, a NAS or any folder (optional).
 - Export your transactions as CSV, or the whole vault as an encrypted backup with its own password.
 
@@ -102,5 +120,5 @@ THE HALLOW FAMILY
 Other Hallow apps can see only whether it's locked, the date of the last import and how many bills
 are due soon - never amounts, merchants or names. "HallowFinancials.exe --cmd status" prints that.
 
-Your data: %APPDATA%\HallowFinancials (the vault, its backups, settings). Uninstalling keeps it.
+Your data: %APPDATA%\HallowFinancials (the vault, its receipts and backups, settings). Uninstalling keeps it.
 Icons: Font Awesome Free (CC BY 4.0) - see FontAwesome-LICENSE.txt.

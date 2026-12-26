@@ -25,46 +25,51 @@ namespace HallowFinancials
         }
         static bool HasStart(Account a) { return !string.IsNullOrEmpty(a.StartDate); }
         public static decimal Now(FinData d, Account a) { return At(d, a, DateTime.Today.AddYears(50)); }
+        // 1.6: in the home currency - converted (at your rate as it is now, for any day) for an account in another currency; null without a rate
+        public static decimal? InHome(FinData d, Account a, DateTime day) { return Rates.ToHome(d, At(d, a, day), a.Currency); }
     }
 
     public static class NetWorth
     {
         public class Point { public DateTime Day; public decimal Assets, Debts; public decimal Total { get { return Assets + Debts; } } }
-        // month ends (and today) in the home currency; accounts in other currencies aren't converted (no rates are fetched) - see Others
-        public static List<Point> Series(FinData d, DateTime today, int months)
+        // month ends (and today) in the home currency. 1.6: accounts in a currency you typed a rate for are converted (Rates.cs - no rates are
+        // fetched; earlier months use the same rate); the others are left out - see Others. convert = false: home-currency accounts only
+        public static List<Point> Series(FinData d, DateTime today, int months, bool convert = true)
         {
-            var list = new List<Point>(); var accts = d.Accounts.Where(a => Same(a.Currency, d.HomeCurrency)).ToList();
+            var list = new List<Point>(); var accts = d.Accounts.Where(a => convert ? Rates.Counts(d, a) : Same(a.Currency, d.HomeCurrency)).ToList();
             for (int i = months - 1; i >= 0; i--)
             {
                 var day = i == 0 ? today : new DateTime(today.Year, today.Month, 1).AddMonths(-i + 1).AddDays(-1);
                 var p = new Point { Day = day };
-                foreach (var a in accts) { var b = Balances.At(d, a, day); if (b >= 0) p.Assets += b; else p.Debts += b; }
+                foreach (var a in accts) { var b = Balances.InHome(d, a, day) ?? 0; if (b >= 0) p.Assets += b; else p.Debts += b; }
                 list.Add(p);
             }
             // months before any account was tracked would only show zeros: start at the first month with something in it (keep at least 2 points)
             while (list.Count > 2 && list[0].Assets == 0 && list[0].Debts == 0 && list[1].Assets == 0 && list[1].Debts == 0) list.RemoveAt(0);
             return list;
         }
-        public static List<Account> Others(FinData d) { return d.Accounts.Where(a => !Same(a.Currency, d.HomeCurrency) && !a.Closed).ToList(); }
+        // open accounts that aren't in any total: another currency, and no rate typed for it
+        public static List<Account> Others(FinData d) { return d.Accounts.Where(a => !a.Closed && !Rates.Counts(d, a)).ToList(); }
         public static bool Same(string a, string b) { return string.Equals(a ?? "", b ?? "", StringComparison.OrdinalIgnoreCase); }
     }
 
     public static class Spending
     {
         // what counts as spending: money out (refunds in a spending category net against it), not a transfer, not income, home currency
+        // (1.6: or a currency with a rate - those come out as converted copies, Rates.InHome)
         // 1.5: a split counts part by part, each in its own category (Splits.Expand hands out one view per part)
-        public static IEnumerable<Txn> Countable(FinData d) { return Splits.Expand(d.Txns).Where(IsCountable(d)); }
+        public static IEnumerable<Txn> Countable(FinData d) { return Splits.Expand(d.Txns).Where(IsCountable(d)).Select(Rates.InHome(d)); }
         public static Func<Txn, bool> IsCountable(FinData d)
         {
-            var home = new HashSet<string>(d.Accounts.Where(a => NetWorth.Same(a.Currency, d.HomeCurrency)).Select(a => a.Id));
+            var home = new HashSet<string>(d.Accounts.Where(a => Rates.Counts(d, a)).Select(a => a.Id));
             var kinds = d.Categories.ToDictionary(c => c.Id, c => c.Kind);
             return t => home.Contains(t.AccountId) && !t.IsTransfer && Kind(kinds, t) == "spend" && !(t.Amount > 0 && string.IsNullOrEmpty(t.Category));
         }
         static string Kind(Dictionary<string, string> k, Txn t) { string v; return k.TryGetValue(t.Category ?? "", out v) ? v : "spend"; }
-        public static IEnumerable<Txn> Income(FinData d) { return Splits.Expand(d.Txns).Where(IsIncome(d)); }
+        public static IEnumerable<Txn> Income(FinData d) { return Splits.Expand(d.Txns).Where(IsIncome(d)).Select(Rates.InHome(d)); }
         public static Func<Txn, bool> IsIncome(FinData d)
         {
-            var home = new HashSet<string>(d.Accounts.Where(a => NetWorth.Same(a.Currency, d.HomeCurrency)).Select(a => a.Id));
+            var home = new HashSet<string>(d.Accounts.Where(a => Rates.Counts(d, a)).Select(a => a.Id));
             return t => home.Contains(t.AccountId) && !t.IsTransfer && (t.Category == "income" || (t.Amount > 0 && string.IsNullOrEmpty(t.Category)));
         }
         // category -> spent (positive number) in a month
@@ -122,6 +127,7 @@ namespace HallowFinancials
             public string Key, Name, Category; public decimal Amount; public int IntervalDays; public string Every; public DateTime Last, Next;
             public int Count; public decimal Yearly; public bool Cancelled, Stopped, Income, Gaming, BillLike;
             public int[] Days; public string Weekend = ""; public bool Holidays;   // 1.5: twice a month (IntervalDays = Semi)
+            public decimal? Original; public string OriginalCurrency;             // 1.6: the last payment as charged, when Amount is converted (Rates.cs)
             public bool Semi { get { return Days != null; } }
         }
         public const int Semi = 15;   // 1.5: IntervalDays of a twice-a-month one
@@ -130,7 +136,7 @@ namespace HallowFinancials
         public static List<Found> Find(FinData d, DateTime today, bool income = false)
         {
             var list = new List<Found>();
-            var txns = d.Txns.Where(t => !t.IsTransfer && (income ? t.Amount > 0 : t.Amount < 0)).ToList();
+            var txns = d.Txns.Where(t => !t.IsTransfer && (income ? t.Amount > 0 : t.Amount < 0)).Select(Rates.InHome(d)).ToList();   // 1.6: amounts of accounts with a rate converted
             foreach (var g in txns.GroupBy(t => Categorizer.MerchantKey(t.Description)))
             {
                 if (string.IsNullOrEmpty(g.Key)) continue;
@@ -140,6 +146,7 @@ namespace HallowFinancials
                 var near = items.Where(t => Math.Abs(Math.Abs(t.Amount) - median) <= median * 0.2m + 0.01m).ToList();
                 var f = Detect(near, today); if (f == null) continue;
                 f.Key = g.Key; f.Name = Categorizer.MerchantName(g.Key); f.Income = income;
+                var lastTxn = near[near.Count - 1]; if (lastTxn.Original.HasValue) { f.Original = Math.Abs(lastTxn.Original.Value); f.OriginalCurrency = lastTxn.OriginalCurrency; }
                 f.Category = near.GroupBy(t => t.Category).OrderByDescending(x => x.Count()).First().Key;
                 f.Cancelled = d.CancelledSubs.Contains(g.Key);
                 f.Gaming = Gamer.Classify(near[near.Count - 1].Description) != null;
@@ -308,28 +315,30 @@ namespace HallowFinancials
     // ================= the cash-flow forecast (an estimate)
     public static class Forecast
     {
-        public class Event { public DateTime Day; public string Name; public decimal Amount; public string Kind; }
+        public class Event { public DateTime Day; public string Name; public decimal Amount; public string Kind; public bool Converted; }
         public class Result { public decimal Start; public List<decimal> Daily = new List<decimal>(); public List<Event> Events = new List<Event>(); public decimal Everyday; public decimal Low; public DateTime LowDay; }
+        // 1.6: the accounts it starts from: open cash accounts in the home currency or one with a rate (converted)
+        public static List<Account> CashAccounts(FinData d) { return d.Accounts.Where(a => !a.Closed && AccountTypes.Cash(a.Type) && Rates.Counts(d, a)).ToList(); }
+        public static decimal Cash(FinData d, DateTime day) { return CashAccounts(d).Sum(a => Balances.InHome(d, a, day) ?? 0); }
         // starts from what's in your checking, savings and cash accounts today (home currency); adds expected income (recurring pay),
         // bills, recurring charges not already covered by a bill, and - optionally - your average everyday spending of the last 90 days
         public static Result Run(FinData d, DateTime today, int days)
         {
             var r = new Result(); today = today.Date;
-            var cashAccts = d.Accounts.Where(a => !a.Closed && AccountTypes.Cash(a.Type) && NetWorth.Same(a.Currency, d.HomeCurrency)).ToList();
-            r.Start = cashAccts.Sum(a => Balances.At(d, a, today));
+            r.Start = Cash(d, today);
             var end = today.AddDays(days);
             foreach (var b in d.Bills.Where(b => !b.Paused && b.Amount.HasValue))
-                foreach (var o in Bills.Occurrences(b, today.AddDays(1), end)) r.Events.Add(new Event { Day = o, Name = b.Name, Amount = -Math.Abs(b.Amount.Value), Kind = "bill" });
+                foreach (var o in Bills.Occurrences(b, today.AddDays(1), end)) r.Events.Add(new Event { Day = o, Name = b.Name, Amount = -Math.Abs(Rates.BillAmount(d, b)), Kind = "bill", Converted = Rates.IsConverted(d, b) });
             // 1.5: scheduled pay (twice a month, weekend rule) - and found pay from the same payer isn't counted twice
             foreach (var b in d.Incomes.Where(b => !b.Paused && b.Amount.HasValue))
-                foreach (var o in Bills.Occurrences(b, today.AddDays(1), end)) r.Events.Add(new Event { Day = o, Name = b.Name, Amount = Math.Abs(b.Amount.Value), Kind = "pay" });
+                foreach (var o in Bills.Occurrences(b, today.AddDays(1), end)) r.Events.Add(new Event { Day = o, Name = b.Name, Amount = Math.Abs(Rates.BillAmount(d, b)), Kind = "pay", Converted = Rates.IsConverted(d, b) });
             var billMerchants = new HashSet<string>(d.Bills.Where(b => !string.IsNullOrEmpty(b.Merchant)).Select(b => b.Merchant));
             var billNames = new HashSet<string>(d.Bills.Select(b => Categorizer.MerchantKey(b.Name)));
             var payKeys = new HashSet<string>(d.Incomes.Where(b => !string.IsNullOrEmpty(b.Merchant)).Select(b => b.Merchant).Concat(d.Incomes.Select(b => Categorizer.MerchantKey(b.Name))));
             foreach (var s in Recurring.Find(d, today).Where(s => !s.Cancelled && !s.Stopped && !billMerchants.Contains(s.Key) && !billNames.Contains(s.Key)))
-                foreach (var n in Recurring.Expected(s, today, end)) r.Events.Add(new Event { Day = n, Name = s.Name, Amount = -s.Amount, Kind = "recurring" });
+                foreach (var n in Recurring.Expected(s, today, end)) r.Events.Add(new Event { Day = n, Name = s.Name, Amount = -s.Amount, Kind = "recurring", Converted = s.Original.HasValue });
             foreach (var s in Recurring.Find(d, today, true).Where(s => !s.Cancelled && !s.Stopped && !payKeys.Contains(s.Key)))
-                foreach (var n in Recurring.Expected(s, today, end)) r.Events.Add(new Event { Day = n, Name = s.Name, Amount = s.Amount, Kind = "income" });
+                foreach (var n in Recurring.Expected(s, today, end)) r.Events.Add(new Event { Day = n, Name = s.Name, Amount = s.Amount, Kind = "income", Converted = s.Original.HasValue });
             if (d.ForecastEveryday) r.Everyday = Everyday(d, today);
             r.Events = r.Events.OrderBy(e => e.Day).ToList();
             decimal bal = r.Start; r.Low = bal; r.LowDay = today;

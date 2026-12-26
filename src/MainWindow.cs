@@ -77,11 +77,11 @@ namespace HallowFinancials
             right.Children.Add(updateBtn);
             var lk = Ui.Ghost("Lock now", () => c.Lock("button"), "Lock now (Hallow Financials also locks itself after " + c.S.AutoLockMinutes + " minutes)"); lk.Tag = "icon"; lk.Margin = new Thickness(0, 0, 2, 0); lk.Padding = new Thickness(9, 8, 9, 8);
             right.Children.Add(lk);
-            moreBtn = new ToggleButton { Style = Ui.S("Ghost"), Content = new TextBlock { Text = "⋯", FontSize = 17, Margin = new Thickness(0, -4, 0, 0) }, ToolTip = "More: Import, Gamer view, Categories & rules", Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(0, 0, 2, 0) };
+            moreBtn = new SwitchToggle { Style = Ui.S("Ghost"), Content = new TextBlock { Text = "⋯", FontSize = 17, Margin = new Thickness(0, -4, 0, 0) }, ToolTip = "More: Import, Gamer view, Categories & rules", Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(0, 0, 2, 0) };
             System.Windows.Automation.AutomationProperties.SetName(moreBtn, "More");
             moreBtn.Click += (s, e) => { MarkMore(); MoreMenu().IsOpen = true; };
             right.Children.Add(moreBtn);
-            settingsBtn = new ToggleButton { Style = Ui.S("Ghost"), Content = "Settings", Tag = "icon", ToolTip = "Settings", Padding = new Thickness(9, 8, 9, 8) };
+            settingsBtn = new SwitchToggle { Style = Ui.S("Ghost"), Content = "Settings", Tag = "icon", ToolTip = "Settings", Padding = new Thickness(9, 8, 9, 8) };
             System.Windows.Automation.AutomationProperties.SetName(settingsBtn, "Settings");
             settingsBtn.Click += (s, e) => Show("settings");
             right.Children.Add(settingsBtn);

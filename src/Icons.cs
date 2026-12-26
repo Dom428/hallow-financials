@@ -26,6 +26,7 @@ namespace HallowFinancials
             { "Mark cancelled", "ban" }, { "Hide", "eye-slash" }, { "Not cancelled", "rotate-left" }, { "Make a bill", "calendar-days" }, { "Not a subscription", "eye-slash" }, { "Show them again", "eye" },
             { "Set up", "link" }, { "Sync now", "cloud-arrow-down" }, { "Forget bank connection", "link-slash" }, { "Export transactions (CSV)...", "file-export" }, { "Save encrypted backup...", "lock" },
             { "Restore from backup...", "rotate-left" }, { "Write it now", "cloud-arrow-down" }, { "Check now", "arrows-rotate" }, { "Another phone...", "plus" }, { "Add anyway", "plus" }, { "Dismiss", "xmark" }, { "Choose a different folder...", "folder-open" }, { "Change master password", "key" }, { "Show Secret Key (Emergency Kit)", "eye" }, { "Hide Secret Key", "eye-slash" }, { "Restore", "rotate-left" },
+            { "Add a receipt...", "paperclip" }, { "Save a copy...", "download" }, { "Has a receipt", "paperclip" }, { "Remove receipt", "trash-can" },
         };
         static readonly string[][] Prefixes = { new[] { "Update to", "download" }, new[] { "Import ", "file-import" } };
         public static string ForLabel(string label)

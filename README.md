@@ -7,6 +7,20 @@ Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts
 website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
 never pays anything and never tells you what to buy or sell. Light and dark mode.
 
+**New in 1.6:** **receipts** and **your own exchange rates**. On the Transactions page every row has a small paperclip: click it, or **drop a
+file on the row**, to keep pictures (JPG, PNG, WebP if Windows can read it) and PDFs with a purchase. They're encrypted with the vault's own
+key but kept as **separate files beside it** (random names that say nothing), so the vault stays small and quick. Pictures are saved again
+**without the location, camera and time** a phone hides in them, and scaled down when they're over 2400 pixels; PDFs are kept exactly as they
+are, details inside them included. At most 10 MB each, 20 on a transaction, 500 MB in all. Look at a picture right there, **Save a copy...** (an
+ordinary, readable file), or remove it with **Undo**; a removed receipt's file is deleted after 15 days, so Undo and the daily backups still work.
+**Has a receipt** filters the list. A missing or damaged receipt never stops the vault opening. The encrypted backup and the off-PC backup
+include the receipts (an encrypted backup with receipts needs 1.6 to restore; backups made before 1.6 restore as always).
+**Settings > Exchange rates**: type what one euro (or pound, or yen) is worth in your home currency and the date it's from, and accounts in
+that currency count in net worth, spending, budgets, insights, subscriptions and the forecast - always marked as **converted**, with the
+rate and its date, and with a gentle hint once a rate is over 90 days old. Nothing is looked up online, the amounts themselves never change,
+and earlier months use the same rate. Without a rate everything is as before: listed, not added.
+Switches, tabs and option buttons work for screen readers and other accessibility tools.
+
 **New in 1.5:** **split transactions** and **pay twice a month**. On the Transactions page, pick **Split across categories...** in a
 transaction's category list and put each part in its own category (groceries and household things from one shop, say) - what's still
 to put in a part is shown as you type, and **The rest** fills it in; the parts must add up to the transaction exactly. A split stays
@@ -90,6 +104,10 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 - **Subscription finder**: the same merchant, a similar amount, a regular interval (weekly to yearly; one missed payment is fine;
   amounts that swing, like fuel, aren't subscriptions). Each with its **yearly cost** and **next expected date**. **Mark as
   cancelled** and it stops counting; **Make a bill** turns it into a reminder. Rent and utilities are listed apart as regular bills.
+- **Receipts (1.6)**: pictures and PDFs kept with a transaction, encrypted beside the vault, with a paperclip and a filter.
+- **Your own exchange rates (1.6)**: one typed rate per currency, with its date. Converted with it: net worth, the overview, spending and income,
+  budgets, insights, top merchants, the Gamer view, subscriptions, sums of bills and pay, the forecast and the total under the transaction list.
+  Never converted: the amounts and balances themselves, the CSV export (real amounts with their currency), rules, duplicates and transfer pairing.
 - **Bills, pay and reminders**: due dates (once, weekly, twice a month, monthly, quarterly, yearly - 1.5: twice a month on any two days,
   moved to the working day before or after a weekend or US bank holiday if you like), pay on a schedule, a five-week calendar, and a reminder a few days before through
   **Hallow Hub's notify** (or its own tray icon). The reminder says how many bills are due - never amounts or names - and works
@@ -138,7 +156,7 @@ mouse, quiet buttons and slim scroll bars, in light and dark.
 2. Right-click the zip > Properties > **Unblock**, then Extract All.
 3. Double-click `INSTALL.bat` (no admin needed). It installs to `%LOCALAPPDATA%\Programs\Hallow Financials`.
 
-Your data stays in `%APPDATA%\HallowFinancials`: `vault.hfvault` (+ `.bak`), `backups\`, the Secret Key for this PC
+Your data stays in `%APPDATA%\HallowFinancials`: `vault.hfvault` (+ `.bak`), `receipts\` (encrypted), `backups\`, the Secret Key for this PC
 (`secret-key-*.bin`, DPAPI) and `settings.json` (look, auto-lock, reminders, the phone copy folder, where off-PC backups go - nothing financial). Uninstalling keeps it.
 Updates come from GitHub releases after you click Update; the download is checked against GitHub's SHA-256.
 
@@ -164,7 +182,7 @@ Windows' own C# compiler (.NET Framework 4.8), nothing to install:
 .\build.ps1 -Tests   # + tests\FinancialsTests.exe
 ```
 
-`tests\FinancialsTests.exe` runs ~460 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
+`tests\FinancialsTests.exe` runs ~550 checks with made-up data only: AES-256-GCM known answers, the RFC 9106 Argon2 and RFC 5869
 HKDF vectors, the vault file (wrong password, tampering, nonces, the Secret Key, backups, Windows Hello via a stub), CSV mapping
 (US, European, no header), OFX / QFX in four bank styles, duplicates, transfers, rules and learning, recurring charges on
 synthetic histories, budgets, the forecast, net worth, bills, the Gamer view, SimpleFIN claim + sync against a local stand-in,

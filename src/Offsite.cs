@@ -107,9 +107,23 @@ namespace HallowFinancials
         }
 
         // ---- one backup: the vault file as stored, written next to its final name, read back and compared, then the oldest beyond `keep` go
-        public class Result { public bool Ok, Wrote; public string Error, File; public int Kept, Removed; }
+        public class Result { public bool Ok, Wrote; public string Error, File; public int Kept, Removed, Receipts; }
         public static Action<string> TestAfterWrite;   // developer tests only: damages a copy to prove the check catches it
+        // 1.6: and the receipt files beside the vault (Receipts.cs), as they are, into "receipts-<id>" there - new ones only, each read back. They're
+        // never removed from the backup folder: which older copy still needs one can't be told without opening it.
         public static Result BackUp(string vaultPath, string dir, int keep, DateTime now)
+        {
+            var r = BackUpVault(vaultPath, dir, keep, now); if (!r.Ok) return r;
+            try
+            {
+                var id = Vault.PeekHeader(Vault.ReadFile(vaultPath)).VaultId;
+                var c = Receipts.CopyFiles(Receipts.Dir(vaultPath, id), Receipts.BackupDir(dir, id)); r.Receipts = c.New;
+                if (c.Failed > 0) { r.Ok = false; r.Error = "The vault was backed up, but " + c.Failed + " receipt" + (c.Failed == 1 ? "" : "s") + " couldn't be copied: " + c.Error; }
+            }
+            catch (Exception e) { r.Ok = false; r.Error = "The vault was backed up, but its receipts couldn't be copied (" + e.GetType().Name + ")."; }
+            return r;
+        }
+        static Result BackUpVault(string vaultPath, string dir, int keep, DateTime now)
         {
             var r = new Result();
             try
@@ -274,7 +288,7 @@ namespace HallowFinancials
                             if (r.Ok) { S.OffsiteLast = DateTime.Now.ToString("s"); S.OffsiteProblem = null; S.OffsiteFailed = false; }
                             else { S.OffsiteProblem = r.Error; S.OffsiteFailed = true; }
                             S.Save(); Log(r.Ok ? (r.Wrote ? "off-PC backup made (" + r.Kept + " kept)" : "off-PC backup checked") : "off-PC backup failed");
-                            msg = r.Ok ? (r.Wrote ? "Backed up off this PC and checked." : "Nothing changed since the last backup - it was checked and still reads back the same.") : r.Error;
+                            msg = r.Ok ? (r.Wrote || r.Receipts > 0 ? "Backed up off this PC and checked." : "Nothing changed since the last backup - it was checked and still reads back the same.") : r.Error;
                         }
                         else if (!reachable) msg = kind == "usb" ? "The backup drive isn't plugged in - plug it in and it backs up by itself." : "The backup folder can't be reached right now - it backs up by itself when it can.";
                         RemindOffsite(DateTime.Now);
@@ -312,19 +326,37 @@ namespace HallowFinancials
         public void RestoreCopy(string file, Action<string> done)
         {
             if (V == null) { done("Unlock first."); return; }
-            var dk = V.DataKeyCopy(); var vid = V.VaultId;
-            Run(() => { try { return Offsite.ReadCopy(Vault.ReadFile(file), dk, vid); } finally { Gcm.Wipe(dk); } }, (data, err) =>
+            var dk = V.DataKeyCopy(); var vid = V.VaultId; RestoreNote = null; int missing = 0;
+            var store = SnapMode ? null : new Receipts.Store(V);
+            Run(() =>
+            {
+                try
+                {
+                    var x = Offsite.ReadCopy(Vault.ReadFile(file), dk, vid);
+                    if (store != null) missing = Receipts.BringBack(x, store, Path.GetDirectoryName(file));   // 1.6: receipts that aren't here any more
+                    return x;
+                }
+                finally { Gcm.Wipe(dk); if (store != null) store.Dispose(); }
+            }, (data, err) =>
             {
                 if (err != null) { done(err); return; }
                 if (V == null || !V.VaultId.SequenceEqual(vid)) { done("The vault locked before the backup was opened - try again."); return; }
-                if (!SnapMode)
-                {
-                    try { Vault.WriteAtomic(Path.Combine(FinSettings.Dir, "backups", "before-restore-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture) + ".hfvault"), Vault.ReadFile(FinSettings.VaultPath), false); }
-                    catch (Exception e) { done("Nothing was restored: what you have now couldn't be kept first (" + e.Message + ")."); return; }
-                }
-                V.Data = data; data.Fix(); Log("restored from a backup");
-                done(Save());
+                done(Replace(data, missing));
             }, "Opening the backup...");
+        }
+        public string RestoreNote;   // 1.6: after a restore, what to add to "Restored": receipts that couldn't be brought back (null = none)
+        // 1.6 (both kinds of restore): keeps what's here now first, then puts the backup's data in its place; null = done
+        public string Replace(FinData data, int missingReceipts)
+        {
+            RestoreNote = missingReceipts == 0 ? null : missingReceipts + " receipt file" + (missingReceipts == 1 ? " isn't" : "s aren't") + " in the backup or on this PC - everything else is back.";
+            if (!SnapMode)
+            {
+                try { Vault.WriteAtomic(Path.Combine(FinSettings.Dir, "backups", "before-restore-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture) + ".hfvault"), Vault.ReadFile(FinSettings.VaultPath), false); }
+                catch (Exception e) { return "Nothing was restored: what you have now couldn't be kept first (" + e.Message + ")."; }
+            }
+            data.Fix(); data.ReceiptsGone.Clear();   // the 15 days for receipts only the replaced data had start now
+            V.Data = data; Log("restored from a backup");
+            return Save();
         }
         // the lock screen with no vault yet (a new or rebuilt PC): put a backup in place as the vault, then unlock it as usual
         public string PlaceBackup(string file)
@@ -335,6 +367,10 @@ namespace HallowFinancials
             {
                 var b = Vault.ReadFile(file);
                 if (Vault.PeekHeader(b) == null) return "That isn't a Hallow Financials vault backup.";
+                // 1.6: its receipts first (they lie next to the copy, encrypted as they are)
+                var id = Vault.PeekHeader(b).VaultId;
+                var cr = Receipts.CopyFiles(Receipts.BackupDir(Path.GetDirectoryName(file), id), Receipts.Dir(FinSettings.VaultPath, id));
+                if (cr.Failed > 0) return "Couldn't bring back " + cr.Failed + " of the backup's receipts (" + cr.Error + "), so nothing was changed - try again.";
                 Vault.WriteAtomic(FinSettings.VaultPath, b, false);
             }
             catch (VaultException e) { return e.Message; }

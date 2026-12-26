@@ -20,14 +20,14 @@ using WF = System.Windows.Forms;
 [assembly: AssemblyTitle("Hallow Financials")]
 [assembly: AssemblyProduct("Hallow Financials")]
 [assembly: AssemblyDescription("Private personal finance on your PC")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace HallowFinancials
 {
     public static class Program
     {
-        public const string Version = "1.5";
+        public const string Version = "1.6";
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
 
         [STAThread]
@@ -174,6 +174,7 @@ namespace HallowFinancials
             V = v; Used(); Log("unlocked (" + how + ")");
             Crash.Secrets = SimpleFin.Secrets(v.Data.SimpleFin == null ? null : v.Data.SimpleFin.AccessUrl);
             Bills.Roll(D, Today); RefreshSchedule();
+            if (SweepReceipts()) try { V.Save(); } catch (Exception e) { Log("save failed: " + e.GetType().Name); }   // 1.6: receipt files left over from a crash, or 15 days gone
             PhoneCopySoon();   // 1.2: today's bills and balances for the phone
             CheckPhoneOutbox(null);   // 1.3: expenses the phone sent while this was locked
             Fire();
@@ -191,7 +192,7 @@ namespace HallowFinancials
         {
             if (V == null) return "The vault is locked.";
             if (SnapMode) return null;
-            try { V.Save(); RefreshSchedule(); PhoneCopySoon(); Fire(); return null; }
+            try { SweepReceipts(); V.Save(); RefreshSchedule(); PhoneCopySoon(); Fire(); return null; }
             catch (Exception e) { Log("save failed: " + e.GetType().Name); return "Couldn't save: " + e.Message; }
         }
         void RefreshSchedule()

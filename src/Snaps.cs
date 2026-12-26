@@ -93,11 +93,36 @@ namespace HallowFinancials
             w.Show("forecast"); Snap.Save(w, F("forecast-pay"), 1300, 0);
             w.Show("overview"); Snap.Save(w, F("overview-pay"), 1300, 860);
             sd.Incomes.Clear(); Splits.Restore(sd, glu);
+            // 1.6: receipts on a purchase (a drawn picture, a PDF, a file that's gone), the filter and the undo bar; a euro account with a typed
+            // rate counting in the totals, the hint once a rate is old, and the two new Settings cards
+            MainWindow.SnapReceipt = r => r.Name.StartsWith("coffee") ? DrawnReceipt() : null;
+            Func<string, string, long, ReceiptRef> Rcpt = (n, k, s) => new ReceiptRef { Id = Guid.NewGuid().ToString("N"), Name = n, Kind = k, Size = s, Added = Dates.Str(today) };
+            Receipts.Attach(other, Rcpt("coffee machine.jpg", "jpg", 412000)); Receipts.Attach(other, Rcpt("warranty.pdf", "pdf", 1290000)); Receipts.Attach(other, Rcpt("box label.png", "png", 88000));
+            Receipts.Attach(sd.Txns.Where(t => t.Amount < 0 && t != other).OrderByDescending(t => t.Date).Skip(2).First(), Rcpt("coffee beans.jpg", "jpg", 230000));
+            w.Show("transactions"); w.SnapReceipts(other, 0, null); Snap.Save(w, F("receipts"), 1300, 900); Snap.Save(w, F("receipts-narrow"), 1040, 820);
+            w.SnapReceipts(other, 2, null); Snap.Save(w, F("receipts-missing"), 1300, 860);
+            w.SnapReceipts(null, 0, null); w.SnapReceiptFilter(Receipts.Remove(other, other.Receipts[1])); Snap.Save(w, F("receipts-filter"), 1300, 600); w.SnapClear();
+            var eu = new Account { Name = "Euro Travel", Type = "checking", Currency = "EUR", StartBalance = 1450m, StartDate = Dates.Str(today.AddMonths(-13)) }; var gb = new Account { Name = "Pound Savings", Type = "savings", Currency = "GBP", StartBalance = 300m, StartDate = eu.StartDate };
+            sd.Accounts.Add(eu); sd.Accounts.Add(gb);
+            for (int i = 0; i < 5; i++) { sd.Txns.Add(new Txn { AccountId = eu.Id, Date = Dates.Str(today.AddMonths(-i).AddDays(-2)), Amount = -9.99m, Description = "STREAMDIENST BERLIN", Category = "subscriptions", CatSource = "user" }); sd.Txns.Add(new Txn { AccountId = eu.Id, Date = Dates.Str(today.AddMonths(-i).AddDays(-1)), Amount = -42.10m - i, Description = "MARKTHALLE BERLIN", Category = "groceries", CatSource = "user" }); }
+            Rates.Set(sd, "EUR", "1.0834", Dates.Str(today.AddDays(-23)), today);
+            foreach (var n in new[] { "overview", "accounts", "transactions", "insights", "budgets", "subscriptions", "networth", "forecast", "settings" }) { w.Show(n); Snap.Save(w, F("rates-" + n), 1300, n == "transactions" ? 700 : 0); }
+            sd.Rates[0].Date = Dates.Str(today.AddDays(-120)); sd.ReceiptsGone.Add(new ReceiptGone { Id = new string('0', 32), Since = Dates.Str(today) });
+            w.Show("overview"); Snap.Save(w, F("rates-overview-old"), 1300, 860); w.Show("settings"); Snap.Save(w, F("rates-settings-old-narrow"), 1040, 0); w.Show("accounts"); Snap.Save(w, F("rates-accounts-narrow"), 1040, 0);
+            MainWindow.SnapReceipt = null;
             // an empty vault (first run)
             c.V = Vault.Pretend(FinData.NewDefault()); w.Show("overview"); Snap.Save(w, F("overview-empty"), 1300, 820);
             // the dialogs
             Snap.Save(Dialogs.ConfirmWindow("Delete Everyday Checking?", "Its 214 transactions are deleted with it (the daily encrypted backups still have them for 14 days).", "Delete", true, null), F("dialog-delete"), 460, 0);
             Snap.Save(CrashNotice.Make(Path.Combine(dir, "example.txt")), F("crash"), 440, 0);
+        }
+        static System.Windows.Media.Imaging.BitmapSource DrawnReceipt()
+        {
+            var p = new System.Windows.Controls.StackPanel { Background = System.Windows.Media.Brushes.White, Width = 300 };
+            foreach (var l in new[] { "MADE-UP STORE", "-----------------------", "Coffee machine    79.90", "Filters            6.50", "Beans 1 kg        12.40", "-----------------------", "TOTAL             98.80", "", "Thank you!" })
+                p.Children.Add(new System.Windows.Controls.TextBlock { Text = l, FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontSize = 16, Foreground = System.Windows.Media.Brushes.Black, Margin = new Thickness(20, 6, 0, 6) });
+            p.Measure(new Size(300, 1000)); p.Arrange(new Rect(p.DesiredSize)); p.UpdateLayout();
+            var b = new System.Windows.Media.Imaging.RenderTargetBitmap(300, (int)p.DesiredSize.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(p); b.Freeze(); return b;
         }
         public static string SampleCsv(DateTime today)
         {
@@ -132,6 +157,8 @@ namespace HallowFinancials
         public void SnapSplit(Txn open, Splits.Undo undo) { openSplits.Clear(); if (open != null) openSplits.Add(open.Id); splitUndo = undo; BuildPage(); }   // 1.5
         public void SnapSplitEditor(Txn t, string[][] rows) { OpenSplitEditor(t); if (rows != null) splitRows = rows.ToList(); BuildPage(); }
         public void SnapCategoryFilter(string cat) { catFilter = cat; BuildPage(); }
+        public void SnapReceipts(Txn t, int i, Receipts.Undo u) { receiptUndo = u; if (t == null) receiptTxn = null; else { OpenReceipts(t); ShowReceipt(t.Receipts[i]); } BuildPage(); }   // 1.6
+        public void SnapReceiptFilter(Receipts.Undo u) { receiptOnly = true; receiptUndo = u; BuildPage(); }
         public void SnapEditBill(Bill b) { editBill = b; newBill = newPay = false; BuildPage(); }
         public void SnapEdit(string what)
         {

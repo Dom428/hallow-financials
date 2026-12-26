@@ -27,6 +27,11 @@
 // 1.5 (still payload format 1): a split transaction is one "txns" entry per part ("sp" = the transaction's id, "spt" = its whole amount, "spn" =
 // the number of parts); bills and scheduled pay ("income", a list shaped like "bills") may have "twice" (two days of the month), "weekend",
 // "holidays" and "dates" (the next dates, moved off weekends); subscriptions found twice a month have "twice" and "dates" ("days" = 15).
+// 1.6 (still payload format 1), only when there's something to say, so a copy without them is what 1.5 wrote: "rc" on a transaction = how many
+// receipts it has (never their names or the files). Your own exchange rates: "rates" (cur, rate, date), "conv" on an account = its balance in the
+// home currency, "h" on a transaction (part) = its amount in the home currency with "hs" / "hi" = counts as spending / income converted ("s" and
+// "in" stay false: an older phone adds up "amt" as it is), "h" on a bill, "oa" / "oc" on a subscription = the amount and currency really charged,
+// and "netWorthConv" = net worth with the converted accounts ("netWorth" stays home-currency accounts only, as older phones say).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -151,9 +156,10 @@ namespace HallowFinancials
         {
             today = today.Date;
             var countable = Spending.IsCountable(d); var income = Spending.IsIncome(d);
-            var accounts = d.Accounts.Select(a => (object)new Dictionary<string, object> {
+            var conv = new Dictionary<string, RateEntry>(); foreach (var a in d.Accounts) { var rt = Rates.For(d, a.Currency); if (rt != null) conv[a.Id] = rt; }   // 1.6
+            var accounts = d.Accounts.Select(a => { var x = new Dictionary<string, object> {
                 { "id", a.Id }, { "name", a.Name }, { "type", a.Type }, { "currency", (a.Currency ?? "").ToUpperInvariant() }, { "balance", Num(Balances.Now(d, a)) },
-                { "bank", a.Bank }, { "mask", a.Mask }, { "closed", a.Closed } }).ToList();
+                { "bank", a.Bank }, { "mask", a.Mask }, { "closed", a.Closed } }; if (conv.ContainsKey(a.Id)) x["conv"] = Num(Rates.Convert(Balances.Now(d, a), conv[a.Id])); return (object)x; }).ToList();
             var cats = d.Categories.Select(c => (object)new Dictionary<string, object> { { "id", c.Id }, { "name", c.Name }, { "kind", c.Kind }, { "icon", c.Icon } }).ToList();
             var known = new HashSet<string>(d.Accounts.Select(a => a.Id));
             var all = d.Txns.Where(t => known.Contains(t.AccountId) && Dates.Parse(t.Date) != DateTime.MinValue).OrderByDescending(t => t.Date, StringComparer.Ordinal).ToList();
@@ -168,6 +174,8 @@ namespace HallowFinancials
                     var p = parts[i];
                     var x = new Dictionary<string, object> { { "id", i == 0 ? t.Id : t.Id + "~" + (i + 1) }, { "a", t.AccountId }, { "d", t.Date }, { "amt", Num(p.Amount) }, { "desc", t.Description }, { "cat", p.Category ?? "" },
                         { "tr", p.IsTransfer }, { "s", countable(p) }, { "in", income(p) } };
+                    RateEntry rate; if (conv.TryGetValue(t.AccountId, out rate)) { x["h"] = Num(Rates.Convert(p.Amount, rate)); x["hs"] = x["s"]; x["hi"] = x["in"]; x["s"] = false; x["in"] = false; }   // 1.6
+                    if (Receipts.Count(t) > 0) x["rc"] = Receipts.Count(t);   // 1.6
                     if (PhoneExpenses.IsPhone(t)) x["ph"] = true;   // 1.3: added on the phone
                     if (t.IsSplit) { x["sp"] = t.Id; x["spt"] = Num(t.Amount); x["spn"] = parts.Count; }
                     list.Add(x);
@@ -182,6 +190,7 @@ namespace HallowFinancials
                 var x = new Dictionary<string, object> {
                     { "id", b.Id }, { "name", b.Name }, { "amount", b.Amount.HasValue ? Num(b.Amount.Value) : null }, { "currency", string.IsNullOrEmpty(b.Currency) ? d.HomeCurrency : b.Currency.ToUpperInvariant() },
                     { "due", b.NextDue ?? "" }, { "repeat", string.IsNullOrEmpty(b.Repeat) ? "once" : b.Repeat }, { "paused", b.Paused }, { "cat", b.Category ?? "" }, { "remind", b.RemindDays } };
+                if (Rates.IsConverted(d, b)) x["h"] = Num(Rates.BillAmount(d, b));   // 1.6
                 if (b.Semi) x["twice"] = b.Days.ToList();
                 if (!string.IsNullOrEmpty(b.Weekend)) { x["weekend"] = b.Weekend; x["holidays"] = b.Holidays; }
                 if (b.Semi || !string.IsNullOrEmpty(b.Weekend)) x["dates"] = Bills.Occurrences(b, today, today.AddDays(62)).Select(Iso).ToList();
@@ -195,16 +204,22 @@ namespace HallowFinancials
                     { "name", s.Name }, { "cat", s.Category ?? "" }, { "amount", Num(s.Amount) }, { "every", s.Every }, { "days", s.IntervalDays }, { "next", Iso(s.Next) },
                     { "yearly", Num(s.Yearly) }, { "bill", s.BillLike }, { "gaming", s.Gaming } };
                 if (s.Semi) { x["twice"] = s.Days.ToList(); x["dates"] = Recurring.Expected(s, today.AddDays(-1), today.AddDays(62)).Select(Iso).ToList(); }   // 1.5 ("days" is 15)
+                if (s.Original.HasValue) { x["oa"] = Num(s.Original.Value); x["oc"] = s.OriginalCurrency; }   // 1.6
                 return (object)x;
             }).ToList();
-            var nw = d.Accounts.Count == 0 ? new List<NetWorth.Point>() : NetWorth.Series(d, today, 13);
-            var worth = nw.Select(p => (object)new Dictionary<string, object> { { "day", Iso(p.Day) }, { "assets", Num(p.Assets) }, { "debts", Num(p.Debts) } }).ToList();
-            return new Dictionary<string, object> {
+            Func<bool, List<object>> Worth = c => (d.Accounts.Count == 0 ? new List<NetWorth.Point>() : NetWorth.Series(d, today, 13, c))
+                .Select(p => (object)new Dictionary<string, object> { { "day", Iso(p.Day) }, { "assets", Num(p.Assets) }, { "debts", Num(p.Debts) } }).ToList();
+            var worth = Worth(false);
+            var all16 = new Dictionary<string, object> {
                 { "format", PayloadFormat }, { "app", "Hallow Financials " + Program.Version }, { "written", now.ToString("yyyy-MM-ddTHH:mm:ss", Inv) }, { "today", Iso(today) },
                 { "home", (d.HomeCurrency ?? "USD").ToUpperInvariant() }, { "accounts", accounts }, { "categories", cats }, { "txns", txns }, { "txnsLeftOut", Math.Max(0, all.Count - MaxTxns) },
                 { "oldest", all.Count == 0 ? "" : all[Math.Min(all.Count, MaxTxns) - 1].Date },
                 { "budgets", budgets }, { "bills", bills }, { "income", pay }, { "subs", subs }, { "netWorth", worth },
                 { "phones", PhoneExpenses.ForPhone(d) } };   // 1.3: what happened to the expenses each phone sent (it stops showing them as waiting)
+            var rates = Rates.InUse(d);   // 1.6
+            if (rates.Count > 0) all16["rates"] = rates.Select(r => (object)new Dictionary<string, object> { { "cur", r.Currency.ToUpperInvariant() }, { "rate", Num(r.Rate) }, { "date", r.Date } }).ToList();
+            if (conv.Count > 0) all16["netWorthConv"] = Worth(true);
+            return all16;
         }
         public static string Json(object o) { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 16 }.Serialize(o); }
 

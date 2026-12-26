@@ -37,7 +37,7 @@ namespace HallowFinancials.Tests
             var groups = new Dictionary<string, Action> {
                 { "crypto", Crypto }, { "vault", VaultTests }, { "money", MoneyTests }, { "csv", CsvTests }, { "ofx", OfxTests }, { "dedup", DedupTests }, { "transfers", TransferTests },
                 { "rules", RuleTests }, { "recurring", RecurringTests }, { "budgets", BudgetTests }, { "networth", NetWorthTests }, { "forecast", ForecastTests }, { "bills", BillTests },
-                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "outbox", OutboxTests }, { "offsite", OffsiteTests }, { "splits", SplitTests }, { "twice", TwiceTests }, { "pipe", PipeTests } };
+                { "gamer", GamerTests }, { "export", ExportTests }, { "simplefin", SimpleFinTests }, { "look", LookTests }, { "household", HouseholdTests }, { "phone", PhoneTests }, { "outbox", OutboxTests }, { "offsite", OffsiteTests }, { "splits", SplitTests }, { "twice", TwiceTests }, { "receipts", ReceiptTests }, { "rates", RateTests }, { "pipe", PipeTests } };
             foreach (var g in groups)
             {
                 if (only != null && only != g.Key) continue;

@@ -15,7 +15,7 @@ namespace HallowFinancials
     {
         string Home { get { return c.D.HomeCurrency; } }
         string ThisMonth { get { return Dates.MonthKey(c.Today); } }
-        void ResetPageState() { editAccount = null; newAccount = false; learn = null; search = ""; acctFilter = ""; monthFilter = ""; catFilter = null; csv = null; ofx = null; editBill = null; editBudget = null; editRule = null; month = null; backupMsg = null; splitTxn = null; splitRows = null; splitUndo = null; openSplits.Clear(); }
+        void ResetPageState() { editAccount = null; newAccount = false; learn = null; search = ""; acctFilter = ""; monthFilter = ""; catFilter = null; csv = null; ofx = null; editBill = null; editBudget = null; editRule = null; month = null; backupMsg = null; splitTxn = null; splitRows = null; splitUndo = null; openSplits.Clear(); ClearReceipts(); }
 
         // ================= Overview
         FrameworkElement OverviewPage()
@@ -38,7 +38,7 @@ namespace HallowFinancials
             stats.Children.Add(W.Stat("Income this month", Money.Fmt(income, Home), "transfers between your accounts aren't counted"));
             var subs = Recurring.Find(d, c.Today).Where(s => !s.Cancelled && !s.Stopped && !s.BillLike).ToList();
             stats.Children.Add(W.Stat("Subscriptions", subs.Count.ToString(), Money.Fmt(subs.Sum(s => s.Yearly), Home) + " a year"));
-            sp.Children.Add(stats);
+            sp.Children.Add(stats); ConvertedLine(sp);   // 1.6
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); g.ColumnDefinitions.Add(new ColumnDefinition());
             // spending per month
             var months = Dates.LastMonths(c.Today, 12);
@@ -86,18 +86,19 @@ namespace HallowFinancials
             var rows = new List<UIElement[]>(); var list = d.Accounts.OrderBy(a => a.Closed).ThenBy(a => Array.IndexOf(AccountTypes.All, a.Type)).ThenBy(a => a.Name).ToList();
             foreach (var a in list)
             {
-                var bal = Balances.Now(d, a); var last = d.Txns.Where(t => t.AccountId == a.Id).Select(t => t.Date).DefaultIfEmpty("").Max();
+                var last = d.Txns.Where(t => t.AccountId == a.Id).Select(t => t.Date).DefaultIfEmpty("").Max();
                 var name = new StackPanel(); var top = new StackPanel { Orientation = Orientation.Horizontal };
                 var ic = Icons.Make(AccountTypes.Icon(a.Type), 13, Ui.R("Lilac")); ic.Margin = new Thickness(0, 0, 8, 0); top.Children.Add(ic);
                 top.Children.Add(new TextBlock { Text = a.Name, FontWeight = FontWeights.SemiBold }); name.Children.Add(top);
                 var sub = (a.Bank.Length > 0 ? a.Bank : "") + (a.Mask.Length > 0 ? (a.Bank.Length > 0 ? " \u00B7 " : "") + "\u2022\u2022" + a.Mask : "") + (a.SimpleFinId != null ? " \u00B7 bank connection" : "") + (a.Closed ? " \u00B7 closed" : "");
                 if (sub.Length > 0) name.Children.Add(Ui.Muted(sub, 11));
-                rows.Add(new UIElement[] { name, W.Cell(AccountTypes.Label(a.Type), "TextSoft"), W.Cell(a.Currency, "Muted", true), W.Cell(last.Length > 0 ? Dates.Nice(last) : "-", "Muted"), W.MoneyText(bal, a.Currency, 13, false) });
+                rows.Add(new UIElement[] { name, W.Cell(AccountTypes.Label(a.Type), "TextSoft"), W.Cell(a.Currency, "Muted", true), W.Cell(last.Length > 0 ? Dates.Nice(last) : "-", "Muted"), Balance(a, 13) });
             }
             if (list.Count == 0) sp.Children.Add(Ui.Muted("No accounts yet.", 12.5));
             else sp.Children.Add(Ui.Card(W.Table(new double[] { 0, 190, 80, 140, 160 }, new[] { "Account", "Type", "Currency", "Last transaction", "Balance" }, rows, i => { editAccount = list[i]; newAccount = false; BuildPage(); }), 0));
+            ConvertedLine(sp, 10);   // 1.6
             var others = NetWorth.Others(d);
-            if (others.Count > 0) sp.Children.Add(Ui.Muted(others.Count + " account" + (others.Count == 1 ? " is" : "s are") + " in another currency than " + Home + " - shown with their own balance, but not added into net worth or insights (no exchange rates are fetched).", 11.5, 0));
+            if (others.Count > 0) sp.Children.Add(Ui.Muted(others.Count + " account" + (others.Count == 1 ? " is" : "s are") + " in another currency than " + Home + " - shown with their own balance, but not added into net worth or insights (no exchange rates are fetched - type your own in Settings > Exchange rates to add them).", 11.5, 0));
             return Wrap(sp);
         }
         FrameworkElement AccountEditor()
@@ -141,7 +142,7 @@ namespace HallowFinancials
             if (!isNew) row.Children.Add(Ui.Danger("Delete", () =>
             {
                 int n = d.Txns.Count(t => t.AccountId == a.Id);
-                if (!Dialogs.Confirm(this, "Delete " + a.Name + "?", "Its " + n + " transactions are deleted with it (the daily encrypted backups still have them for 14 days).", "Delete", true)) return;
+                if (!Dialogs.Confirm(this, "Delete " + a.Name + "?", "Its " + n + " transactions " + (d.Txns.Any(t => t.AccountId == a.Id && t.Receipts != null) ? "and their receipts " : "") + "are deleted with it (the daily encrypted backups still have them for 14 days).", "Delete", true)) return;
                 foreach (var t in d.Txns.Where(t => t.AccountId == a.Id && t.TransferId != null).ToList()) Transfers.Unpair(d, t);
                 d.Txns.RemoveAll(t => t.AccountId == a.Id); d.Accounts.Remove(a); editAccount = null; Save("Deleted.");
             }));
@@ -173,12 +174,16 @@ namespace HallowFinancials
             f.Children.Add(W.Pick(mo, monthFilter, v => { monthFilter = v; BuildPage(); }, 150));
             var co = new List<string[]> { new[] { "*", "All categories" } }; co.AddRange(W.CategoryOptions(d));
             f.Children.Add(W.Pick(co, catFilter ?? "*", v => { catFilter = v == "*" ? null : v; BuildPage(); }, 180));
+            var ro = new SwitchToggle { Content = "Has a receipt", Style = Ui.S("Chip"), IsChecked = receiptOnly, VerticalAlignment = VerticalAlignment.Center }; ro.Click += (s, e) => { receiptOnly = ro.IsChecked == true; FillTxns(); }; f.Children.Add(ro);   // 1.6
             DockPanel.SetDock(f, Dock.Top); dock.Children.Add(f);
             if (learn != null) { var lb = LearnBar(); DockPanel.SetDock(lb, Dock.Top); dock.Children.Add(lb); }
             if (newTxn) { var ed = TxnEditor(); DockPanel.SetDock(ed, Dock.Top); dock.Children.Add(ed); }
             if (splitUndo != null) { var ub = SplitUndoBar(); DockPanel.SetDock(ub, Dock.Top); dock.Children.Add(ub); }   // 1.5
             if (splitTxn != null) { var se = SplitEditor(); DockPanel.SetDock(se, Dock.Top); dock.Children.Add(se); }
-            txnSum = new TextBlock { FontFamily = Ui.Mono, FontSize = 11.5, Foreground = Ui.R("Muted"), Margin = new Thickness(0, 6, 0, 0) };
+            if (receiptUndo != null) { var rb = ReceiptUndoBar(); DockPanel.SetDock(rb, Dock.Top); dock.Children.Add(rb); }   // 1.6
+            if (receiptTxn != null && !d.Txns.Contains(receiptTxn)) { receiptTxn = null; ShowReceipt(null); }
+            if (receiptTxn != null) { var rc = ReceiptCard(); DockPanel.SetDock(rc, Dock.Top); dock.Children.Add(rc); }
+            txnSum = new TextBlock { TextWrapping = TextWrapping.Wrap, FontFamily = Ui.Mono, FontSize = 11.5, Foreground = Ui.R("Muted"), Margin = new Thickness(0, 6, 0, 0) };
             DockPanel.SetDock(txnSum, Dock.Bottom); dock.Children.Add(txnSum);
             txnHost = Ui.Card(null, 0); dock.Children.Add(txnHost);
             FillTxns();
@@ -191,11 +196,13 @@ namespace HallowFinancials
             var d = c.D;
             var q = search.Trim().ToLowerInvariant();
             // 1.5: the category filter finds a split by any of its parts (and the sums count only those parts); search reads the parts' notes too
-            var all = d.Txns.Where(t => (acctFilter == "" || t.AccountId == acctFilter) && (monthFilter == "" || t.Month == monthFilter) && (catFilter == null || Splits.InCategory(t, catFilter))
+            var all = d.Txns.Where(t => (acctFilter == "" || t.AccountId == acctFilter) && (monthFilter == "" || t.Month == monthFilter) && (catFilter == null || Splits.InCategory(t, catFilter)) && (!receiptOnly || Receipts.Count(t) > 0)
                 && (q.Length == 0 || (t.Description + " " + t.Memo + " " + t.Note + (t.IsSplit ? " " + string.Join(" ", t.Splits.Select(p => p.Note)) : "")).ToLowerInvariant().Contains(q))).OrderByDescending(t => t.Date).ThenBy(t => t.Description).ToList();
             var shown = all.Take(400).ToList();
             var counted = catFilter == null ? Splits.Expand(all).ToList() : Splits.Expand(all).Where(p => (p.Category ?? "") == catFilter).ToList();
-            txnSum.Text = all.Count + " transaction" + (all.Count == 1 ? "" : "s") + (all.Count > shown.Count ? " (newest " + shown.Count + " shown - filter to see more)" : "") + " \u00B7 in " + Money.Fmt(counted.Where(t => t.Amount > 0 && !t.IsTransfer).Sum(t => t.Amount), Home) + " \u00B7 out " + Money.Fmt(-counted.Where(t => t.Amount < 0 && !t.IsTransfer).Sum(t => t.Amount), Home) + " (transfers not counted" + (catFilter != null && all.Any(t => t.IsSplit) ? "; of a split, only its " + d.CatName(catFilter) + " part" : "") + ")";
+            counted = counted.Select(Rates.InHome(d)).ToList(); var convd = counted.Where(t => t.Original.HasValue).Select(t => t.OriginalCurrency).Distinct().ToList();   // 1.6
+            txnSum.Text = all.Count + " transaction" + (all.Count == 1 ? "" : "s") + (all.Count > shown.Count ? " (newest " + shown.Count + " shown - filter to see more)" : "") + " \u00B7 in " + Money.Fmt(counted.Where(t => t.Amount > 0 && !t.IsTransfer).Sum(t => t.Amount), Home) + " \u00B7 out " + Money.Fmt(-counted.Where(t => t.Amount < 0 && !t.IsTransfer).Sum(t => t.Amount), Home) + " (transfers not counted" + (catFilter != null && all.Any(t => t.IsSplit) ? "; of a split, only its " + d.CatName(catFilter) + " part" : "") + ")" + (convd.Count > 0 ? " \u00B7 converted: " + string.Join(", ", convd.Select(x => Rates.Label(Rates.For(d, x)))) : "");
+            rowTxns = new List<Txn>();
             var rows = new List<UIElement[]>();
             var catOpts = W.CategoryOptions(d); catOpts.Add(new[] { SplitPick, "Split across categories..." });
             foreach (var t in shown)
@@ -216,7 +223,7 @@ namespace HallowFinancials
                     var chev = Icons.Make("chevron-down", 10, Ui.R("Muted")); chev.VerticalAlignment = VerticalAlignment.Center; if (open) chev.LayoutTransform = new RotateTransform(180); mp.Children.Add(chev);
                     mk.Content = mp; AutomationName(mk, "Split into " + t.Splits.Count + " categories: " + Splits.Describe(d, t) + (open ? " (shown)" : " (show)"));
                     mk.Click += (s, e) => { if (!openSplits.Remove(tt.Id)) openSplits.Add(tt.Id); FillTxns(); };
-                    rows.Add(new UIElement[] { W.Cell(Dates.Nice(t.Date), "Muted", true), desc, W.Cell(a == null ? "?" : a.Name, "TextSoft"), mk, W.MoneyText(t.Amount, cur) });
+                    rowTxns.Add(t); rows.Add(new UIElement[] { W.Cell(Dates.Nice(t.Date), "Muted", true), desc, Paperclip(t), W.Cell(a == null ? "?" : a.Name, "TextSoft"), mk, W.MoneyText(t.Amount, cur) });
                     if (open)
                     {
                         foreach (var p in t.Splits)
@@ -224,18 +231,19 @@ namespace HallowFinancials
                             var pn = new TextBlock { Text = "\u2514  " + p.Note, Foreground = Ui.R("TextSoft"), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(14, 0, 0, 0) };
                             var pc = W.Cell(d.CatName(p.Category), (catFilter != null && p.Category == catFilter) ? "Text" : "TextSoft"); pc.Margin = new Thickness(10, 0, 0, 0);
                             var pa = W.MoneyText(p.Amount, cur, 12); pa.Foreground = Ui.R("TextSoft");
-                            rows.Add(new UIElement[] { null, pn, null, pc, pa });
+                            rowTxns.Add(t); rows.Add(new UIElement[] { null, pn, null, null, pc, pa });
                         }
                         var eb = Ui.Ghost("Edit split", () => { OpenSplitEditor(tt); }); eb.Padding = new Thickness(8, 2, 8, 2); eb.HorizontalAlignment = HorizontalAlignment.Left;
-                        rows.Add(new UIElement[] { null, null, null, eb, null });
+                        rowTxns.Add(t); rows.Add(new UIElement[] { null, null, null, null, eb, null });
                     }
                     continue;
                 }
                 var cat = W.Pick(catOpts, t.Category, v => ChangeCategory(tt, v), 170); cat.Padding = new Thickness(8, 3, 8, 3);
                 if (t.CatSource == "learned" || t.CatSource == "rule") cat.ToolTip = "Set by a " + (t.CatSource == "learned" ? "learned " : "") + "rule - pick another to change it";
-                rows.Add(new UIElement[] { W.Cell(Dates.Nice(t.Date), "Muted", true), desc, W.Cell(a == null ? "?" : a.Name, "TextSoft"), cat, W.MoneyText(t.Amount, cur) });
+                rowTxns.Add(t); rows.Add(new UIElement[] { W.Cell(Dates.Nice(t.Date), "Muted", true), desc, Paperclip(t), W.Cell(a == null ? "?" : a.Name, "TextSoft"), cat, W.MoneyText(t.Amount, cur) });
             }
-            var table = W.Table(new double[] { 110, 0, 160, 190, 130 }, new[] { "Date", "Description", "Account", "Category", "Amount" }, rows);
+            var table = W.Table(new double[] { 110, 0, 66, 160, 190, 130 }, new[] { "Date", "Description", "", "Account", "Category", "Amount" }, rows);
+            DropOnRows(table);   // 1.6
             if (rows.Count == 0) table.Children.Add(new TextBlock { Text = d.Txns.Count == 0 ? "No transactions yet - import a statement." : "Nothing matches.", Foreground = Ui.R("Muted"), Margin = new Thickness(12, 40, 12, 12) });
             txnHost.Child = W.Scroll(table);
         }

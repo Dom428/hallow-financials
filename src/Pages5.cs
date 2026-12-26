@@ -18,7 +18,7 @@ namespace HallowFinancials
         Splits.Undo splitUndo;                              // the last split change (the bar's Undo)
         void OpenSplitEditor(Txn t)
         {
-            splitTxn = t; newTxn = false;
+            splitTxn = t; newTxn = false; receiptTxn = null; ShowReceipt(null);
             if (t.IsSplit) splitRows = t.Splits.Select(p => new[] { p.Category ?? "", Splits.Typed(t.Amount, p.Amount).ToString("0.00", CultureInfo.InvariantCulture), p.Note ?? "" }).ToList();
             else splitRows = new List<string[]> { new[] { t.Category ?? "", "", "" }, new[] { "", "", "" } };
             BuildPage();

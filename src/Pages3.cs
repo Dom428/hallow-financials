@@ -34,7 +34,7 @@ namespace HallowFinancials
             var diff = spent - spentLast;
             stats.Children.Add(W.Stat("Vs " + Dates.MonthLabel(lastKey), (diff >= 0 ? "+" : "-") + Money.Fmt(Math.Abs(diff), Home), spentLast > 0 ? (diff >= 0 ? "more" : "less") + " than " + Money.Fmt(spentLast, Home) + " (" + Math.Round(Math.Abs(diff) * 100 / spentLast) + "%)" : "nothing last month", diff > 0 ? "Amber" : "Green"));
             stats.Children.Add(W.Stat("Income", Money.Fmt(income, Home), "left after spending: " + Money.Fmt(income - spent, Home)));
-            sp.Children.Add(stats);
+            sp.Children.Add(stats); ConvertedLine(sp);   // 1.6
             var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
             var byCat = Spending.ByCategory(d, Month).Where(kv => kv.Value > 0).OrderByDescending(kv => kv.Value).ToList();
             var lcol = new StackPanel(); lcol.Children.Add(Ui.Caps("By category")); lcol.Children.Add(new Border { Height = 8 });
@@ -96,7 +96,7 @@ namespace HallowFinancials
                 tot.Children.Add(W.Stat("Budgeted", Money.Fmt(list.Sum(x => x.Available), Home), Dates.MonthLabel(Month)));
                 tot.Children.Add(W.Stat("Spent", Money.Fmt(list.Sum(x => x.Spent), Home), "in budgeted categories"));
                 var over = list.Count(x => x.Left < 0); tot.Children.Add(W.Stat("Over budget", over.ToString(), over == 0 ? "none - nice" : "categor" + (over == 1 ? "y" : "ies"), over > 0 ? "Red" : "Green"));
-                sp.Children.Add(tot);
+                sp.Children.Add(tot); ConvertedLine(sp);   // 1.6
             }
             var box = new StackPanel();
             foreach (var s in list)
@@ -146,7 +146,7 @@ namespace HallowFinancials
             stats.Children.Add(W.Stat("Active", active.Count.ToString(), "recurring charges"));
             stats.Children.Add(W.Stat("A year", Money.Fmt(active.Sum(s => s.Yearly), Home), Money.Fmt(active.Sum(s => s.Yearly) / 12, Home) + " a month on average"));
             var games = active.Where(s => s.Gaming).ToList(); stats.Children.Add(W.Stat("Gaming", Money.Fmt(games.Sum(s => s.Yearly), Home), games.Count + " gaming subscription" + (games.Count == 1 ? "" : "s") + " a year"));
-            sp.Children.Add(stats);
+            sp.Children.Add(stats); if (all.Any(s => s.Original.HasValue)) ConvertedLine(sp);   // 1.6
             Func<List<Recurring.Found>, string, FrameworkElement> table = (list, title) =>
             {
                 var box = new StackPanel(); box.Children.Add(Ui.Caps(title)); box.Children.Add(new Border { Height = 6 });
@@ -159,11 +159,11 @@ namespace HallowFinancials
                     else acts.Children.Add(B("Not cancelled", () => { d.CancelledSubs.Remove(ss.Key); Save(ss.Name + " is active again."); }));
                     if (!d.Bills.Any(b => b.Merchant == ss.Key)) acts.Children.Add(B("Make a bill", () =>
                     {
-                        d.Bills.Add(new Bill { Name = ss.Name, Amount = ss.Amount, NextDue = Dates.Str(ss.Semi ? TwiceMonthly.OnOrAfter(ss.Days, ss.Next.AddDays(-4)) : ss.Next), Repeat = ss.IntervalDays == 7 ? "weekly" : ss.IntervalDays == 91 ? "quarterly" : ss.IntervalDays >= 365 ? "yearly" : "monthly", Merchant = ss.Key, Category = string.IsNullOrEmpty(ss.Category) ? "subscriptions" : ss.Category, Currency = Home, Days = ss.Days, Weekend = ss.Semi && ss.Weekend != "" ? ss.Weekend : null, Holidays = ss.Holidays });
+                        d.Bills.Add(new Bill { Name = ss.Name, Amount = ss.Original ?? ss.Amount, NextDue = Dates.Str(ss.Semi ? TwiceMonthly.OnOrAfter(ss.Days, ss.Next.AddDays(-4)) : ss.Next), Repeat = ss.IntervalDays == 7 ? "weekly" : ss.IntervalDays == 91 ? "quarterly" : ss.IntervalDays >= 365 ? "yearly" : "monthly", Merchant = ss.Key, Category = string.IsNullOrEmpty(ss.Category) ? "subscriptions" : ss.Category, Currency = ss.OriginalCurrency ?? Home, Days = ss.Days, Weekend = ss.Semi && ss.Weekend != "" ? ss.Weekend : null, Holidays = ss.Holidays });
                         Save(ss.Name + " is now a bill - you'll get a reminder before it's due.");
                     }));
                     acts.Children.Add(B("Hide", () => { if (!d.IgnoredSubs.Contains(ss.Key)) d.IgnoredSubs.Add(ss.Key); Save("Okay - " + ss.Name + " won't be listed."); }));
-                    var name = new StackPanel(); name.Children.Add(new TextBlock { Text = s.Name, FontWeight = FontWeights.SemiBold }); name.Children.Add(Ui.Muted(d.CatName(s.Category) + (s.Gaming ? " \u00B7 gaming" : "") + " \u00B7 " + s.Count + " payments", 11));
+                    var name = new StackPanel(); name.Children.Add(new TextBlock { Text = s.Name, FontWeight = FontWeights.SemiBold }); name.Children.Add(Ui.Muted(d.CatName(s.Category) + (s.Gaming ? " \u00B7 gaming" : "") + " \u00B7 " + s.Count + " payments" + (s.Original.HasValue ? " \u00B7 converted from " + Money.Fmt(s.Original.Value, s.OriginalCurrency) : ""), 11));
                     rows.Add(new UIElement[] { name, W.Cell(s.Every, "TextSoft"), W.Cell(Money.Fmt(s.Amount, Home), null, true, true), W.Cell(Money.Fmt(s.Yearly, Home), null, true, true),
                         W.Cell(s.Cancelled ? "cancelled" : s.Stopped ? "stopped " + Dates.Nice(Dates.Str(s.Last)) : Dates.Nice(Dates.Str(s.Next)), s.Cancelled || s.Stopped ? "Muted" : "TextSoft", true), acts });
                 }
@@ -190,11 +190,11 @@ namespace HallowFinancials
             var soon = d.Bills.SelectMany(b => Bills.Occurrences(b, c.Today, c.Today.AddDays(30)).Select(o => new { b, o })).OrderBy(x => x.o).ToList();
             var paySoon = d.Incomes.SelectMany(b => Bills.Occurrences(b, c.Today, c.Today.AddDays(30)).Select(o => new { b, o })).ToList();
             var stats = new WrapPanel();
-            stats.Children.Add(W.Stat("Next 7 days", soon.Count(x => x.o <= c.Today.AddDays(7)).ToString(), Money.Fmt(soon.Where(x => x.o <= c.Today.AddDays(7) && x.b.Amount.HasValue).Sum(x => x.b.Amount.Value), Home) + " expected"));
-            stats.Children.Add(W.Stat("Next 30 days", soon.Count.ToString(), Money.Fmt(soon.Where(x => x.b.Amount.HasValue).Sum(x => x.b.Amount.Value), Home) + " expected"));
-            if (d.Incomes.Count > 0) stats.Children.Add(W.Stat("Pay in 30 days", paySoon.Count.ToString(), Money.Fmt(paySoon.Where(x => x.b.Amount.HasValue).Sum(x => x.b.Amount.Value), Home) + " expected", "Green"));
+            stats.Children.Add(W.Stat("Next 7 days", soon.Count(x => x.o <= c.Today.AddDays(7)).ToString(), Money.Fmt(soon.Where(x => x.o <= c.Today.AddDays(7)).Sum(x => Rates.BillAmount(d, x.b)), Home) + " expected"));
+            stats.Children.Add(W.Stat("Next 30 days", soon.Count.ToString(), Money.Fmt(soon.Sum(x => Rates.BillAmount(d, x.b)), Home) + " expected"));
+            if (d.Incomes.Count > 0) stats.Children.Add(W.Stat("Pay in 30 days", paySoon.Count.ToString(), Money.Fmt(paySoon.Sum(x => Rates.BillAmount(d, x.b)), Home) + " expected", "Green"));
             stats.Children.Add(W.Stat("Reminders", c.S.Reminders ? "On" : "Off", c.S.Reminders ? "a note a few days before each bill" : "turn them on in Settings"));
-            sp.Children.Add(stats);
+            sp.Children.Add(stats); if (Bills.All(d).Any(b => Rates.IsConverted(d, b))) ConvertedLine(sp);   // 1.6
             // pay found in your transactions that isn't on the schedule yet
             var keys = new HashSet<string>(d.Incomes.Select(b => b.Merchant).Where(k => !string.IsNullOrEmpty(k)).Concat(d.Incomes.Select(b => Categorizer.MerchantKey(b.Name))));
             foreach (var f in Recurring.Find(d, c.Today, true).Where(s => !s.Stopped && !s.Cancelled && !keys.Contains(s.Key) && s.Category == "income" && !s.Key.Contains("interest") && !s.Key.Contains("dividend")).Take(2))   // pay, not interest
@@ -202,7 +202,7 @@ namespace HallowFinancials
                 var ff = f;
                 var add = Ui.Btn("Add to the schedule", () =>
                 {
-                    editBill = new Bill { Name = ff.Name, Amount = ff.Amount, Currency = Home, Merchant = ff.Key, Category = "income", Income = true, Repeat = ff.IntervalDays == 7 ? "weekly" : "monthly", Days = ff.Days, Weekend = ff.Weekend, Holidays = ff.Holidays,
+                    editBill = new Bill { Name = ff.Name, Amount = ff.Original ?? ff.Amount, Currency = ff.OriginalCurrency ?? Home, Merchant = ff.Key, Category = "income", Income = true, Repeat = ff.IntervalDays == 7 ? "weekly" : "monthly", Days = ff.Days, Weekend = ff.Weekend, Holidays = ff.Holidays,
                         NextDue = Dates.Str(ff.Semi ? TwiceMonthly.OnOrAfter(ff.Days, ff.Next.AddDays(-4)) : ff.Next), RemindDays = 0 };
                     newBill = newPay = false; BuildPage();
                 });
@@ -246,7 +246,7 @@ namespace HallowFinancials
             box.Children.Add(Ui.T(isNew ? (pay ? "New pay" : "New bill") : "Edit " + b.Name, 14, true, null, 8));
             var g = new WrapPanel();
             var name = Ui.Field(draft == null ? "" : draft.Name, 220); g.Children.Add(Pad(W.Labeled("Name", name)));
-            var amt = Ui.Field(draft == null || !draft.Amount.HasValue ? "" : draft.Amount.Value.ToString("0.00", CultureInfo.InvariantCulture), 110); g.Children.Add(Pad(W.Labeled(pay ? "Amount (optional)" : "Amount (optional)", amt)));
+            var amt = Ui.Field(draft == null || !draft.Amount.HasValue ? "" : draft.Amount.Value.ToString("0.00", CultureInfo.InvariantCulture), 110); g.Children.Add(Pad(W.Labeled("Amount" + (draft != null && !string.IsNullOrEmpty(draft.Currency) && !Rates.IsHome(d, draft.Currency) ? " in " + draft.Currency.ToUpperInvariant() : "") + " (optional)", amt)));
             var due = Ui.Field(draft == null ? Dates.Str(c.Today.AddDays(7)) : draft.NextDue, 120); g.Children.Add(Pad(W.Labeled(pay ? "Next pay date (yyyy-mm-dd)" : "Next due (yyyy-mm-dd)", due)));
             string rep = draft == null ? "monthly" : draft.Semi ? "twice" : draft.Repeat;
             var twice = new WrapPanel { Visibility = rep == "twice" ? Visibility.Visible : Visibility.Collapsed };

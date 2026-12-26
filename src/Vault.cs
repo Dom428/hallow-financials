@@ -135,7 +135,7 @@ namespace HallowFinancials
             {
                 Func<int, byte[]> take = n => { if (n < 0 || p + n > file.Length) throw new VaultException("bad"); var r = new byte[n]; Buffer.BlockCopy(file, p, r, 0, n); p += n; return r; };
                 if (file.Length < 8 || !take(8).SequenceEqual(Magic)) throw new VaultException("This isn't a Hallow Financials vault or backup.");
-                var ver = BitConverter.ToUInt16(take(2), 0); if (ver < 1 || ver > Version) throw new VaultException("This vault was made by a newer Hallow Financials (format " + ver + ") - update Hallow Financials to open it.");
+                var ver = BitConverter.ToUInt16(take(2), 0); if (ver == Receipts.BackupVersion) throw new VaultException("That's an encrypted backup with its own password - it opens with Restore from backup under Export and backup (in Settings)."); if (ver < 1 || ver > Version) throw new VaultException("This vault was made by a newer Hallow Financials (format " + ver + ") - update Hallow Financials to open it.");
                 v.kdf = take(1)[0];
                 if (v.kdf == KdfPbkdf2) v.iterations = BitConverter.ToInt32(take(4), 0);
                 else if (v.kdf == KdfArgon2id) { v.argM = BitConverter.ToInt32(take(4), 0); v.argT = BitConverter.ToInt32(take(4), 0); v.argP = BitConverter.ToInt32(take(4), 0); }
@@ -246,11 +246,17 @@ namespace HallowFinancials
         // ---- an encrypted backup with its own password (Argon2id, no Secret Key) - Restore opens it with that password alone
         public static void WriteExport(string path, byte[] password, FinData data)
         {
-            var v = new Vault { Path = path, dataKey = Rng.Bytes(32), vaultId = Rng.Bytes(16), KeepBackups = false };
-            v.Data = data;
-            try { v.SetMaster(password, null, KdfArgon2id); WriteAtomic(path, v.Serialize(), false); }
-            finally { Gcm.Wipe(v.dataKey); v.dataKey = null; v.Data = null; }
+            var v = NewExport(path, password, data);
+            try { WriteAtomic(path, v.Serialize(), false); } finally { v.Forget(); }
         }
+        // 1.6: a backup being made (Receipts.WriteBackup adds the receipts to it) - call Forget when done
+        internal static Vault NewExport(string path, byte[] password, FinData data)
+        {
+            var v = new Vault { Path = path, dataKey = Rng.Bytes(32), vaultId = Rng.Bytes(16), KeepBackups = false }; v.Data = data;
+            try { v.SetMaster(password, null, KdfArgon2id); return v; } catch { v.Forget(); throw; }
+        }
+        // wipes the key; the data stays with whoever has it
+        internal void Forget() { Gcm.Wipe(dataKey); dataKey = null; Data = null; }
         public static FinData ReadExport(string path, byte[] password)
         {
             var v = OpenBytes(path, ReadFile(path), password, null, null);
