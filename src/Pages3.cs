@@ -208,7 +208,7 @@ namespace HallowFinancials
                 });
                 var dp = new DockPanel(); DockPanel.SetDock(add, Dock.Right); dp.Children.Add(add);
                 dp.Children.Add(new TextBlock { Text = "Regular pay found: " + f.Name + ", " + Money.Fmt(f.Amount, Home) + " " + (f.Semi ? TwiceMonthly.Label(f.Days) : f.Every) + (f.Semi && f.Weekend.Length > 0 ? " (" + WorkDays.RuleLabel(f.Weekend, f.Holidays) + ")" : "") + ", next " + Dates.Nice(Dates.Str(f.Next)) + ".", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
-                sp.Children.Add(new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp });
+                sp.Children.Add(new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp });
             }
             sp.Children.Add(BillCalendar(5));
             Func<List<Bill>, string, FrameworkElement> table = (list, title) =>

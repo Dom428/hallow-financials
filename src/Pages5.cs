@@ -94,7 +94,7 @@ namespace HallowFinancials
             var t = u.Txn;
             var text = u.What == "split" ? "Split " + t.Description + ": " + Splits.Describe(d, t) + "." : t.Description + " is back in one category (" + d.CatName(t.Category) + ").";
             dp.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-            return new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp };
+            return new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp };
         }
 
         // ================= the calendar of bills and pay (Bills page), five weeks from this week's Monday
@@ -128,7 +128,7 @@ namespace HallowFinancials
                         cell.Children.Add(tb);
                     }
                     if (here.Count > 3) cell.Children.Add(Ui.Muted("+" + (here.Count - 3) + " more", 10));
-                    var bd = new Border { Child = cell, Padding = new Thickness(8, 6, 6, 6), Margin = new Thickness(2), CornerRadius = new CornerRadius(6),
+                    var bd = new Border { Child = cell, Padding = new Thickness(8, 6, 6, 6), Margin = new Thickness(2), CornerRadius = new CornerRadius(9),
                         Background = day == today ? Ui.R("RowHover") : System.Windows.Media.Brushes.Transparent, BorderBrush = Ui.R("LineDim"), BorderThickness = new Thickness(0, 1, 0, 0) };
                     System.Windows.Automation.AutomationProperties.SetName(bd, Dates.Nice(Dates.Str(day)) + (here.Count == 0 ? ": nothing" : ": " + string.Join(", ", here.Select(x => x.b.Name + (x.b.Income ? " (pay)" : "")))));
                     Grid.SetRow(bd, w + 1); Grid.SetColumn(bd, i); g.Children.Add(bd);

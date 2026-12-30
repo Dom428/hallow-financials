@@ -101,7 +101,7 @@ namespace HallowFinancials
             {
                 g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 // v1.1: no zebra stripes or lines - the row under the mouse lights up instead
-                var bg = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(6), Margin = new Thickness(6, 1, 6, 1), MinHeight = 38 };
+                var bg = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(9), Margin = new Thickness(6, 1, 6, 1), MinHeight = 38 };
                 Grid.SetRow(bg, r); Grid.SetColumnSpan(bg, widths.Length); g.Children.Add(bg);
                 System.Windows.Input.MouseEventHandler on = (s, e) => bg.Background = Ui.R("RowHover"), off = (s, e) => bg.Background = Brushes.Transparent;
                 bg.MouseEnter += on; bg.MouseLeave += off;
@@ -152,7 +152,7 @@ namespace HallowFinancials
         {
             var sp = new DockPanel(); var ic = Icons.Make(icon, 14, Ui.R(fg)); ic.Margin = new Thickness(0, 1, 10, 0); ic.VerticalAlignment = VerticalAlignment.Top; sp.Children.Add(ic);
             sp.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Ui.R("Text") });
-            return new Border { Background = Ui.R(bg), CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 12), Child = sp };
+            return new Border { Background = Ui.R(bg), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 12), Child = sp };
         }
         public static List<string[]> CategoryOptions(FinData d, bool withNone = true)
         {

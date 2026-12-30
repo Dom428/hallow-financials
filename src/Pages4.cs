@@ -145,7 +145,7 @@ namespace HallowFinancials
             foreach (var cat in d.Categories)
             {
                 var n = d.Txns.Count(t => t.Category == cat.Id);
-                var chip = new Border { Background = Ui.R("PanelHi"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 8) };
+                var chip = new Border { Background = Ui.R("PanelHi"), CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 8) };
                 var row = new StackPanel { Orientation = Orientation.Horizontal }; var ic = Icons.Make(Icons.Get(cat.Icon) != null ? cat.Icon : "tag", 12, Ui.R(cat.Kind == "income" ? "Green" : cat.Kind == "transfer" ? "Muted" : "Lilac")); ic.Margin = new Thickness(0, 0, 7, 0); row.Children.Add(ic);
                 row.Children.Add(new TextBlock { Text = cat.Name }); row.Children.Add(new TextBlock { Text = "  " + n, Foreground = Ui.R("Muted"), FontFamily = Ui.Mono, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
                 chip.Child = row; wp.Children.Add(chip);

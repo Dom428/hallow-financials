@@ -72,18 +72,18 @@ namespace HallowFinancials
 
         // ---- the light palette (same keys as Theme.xaml; #F07820 / its alpha forms are swapped for the darkened accent later)
         public static readonly Dictionary<string, string> Light = new Dictionary<string, string> {
-            { "Bg", "#F4F2F8" }, { "Side", "#EFECF5" }, { "Panel", "#FFFFFF" }, { "PanelHi", "#EEEAF5" }, { "Well", "#FFFFFF" },
-            { "Line", "#DAD3E6" }, { "LineDim", "#E9E5F0" }, { "BtnBg", "#FFFFFF" }, { "BtnLine", "#C8BFD8" },
-            { "Text", "#1E1A26" }, { "TextSoft", "#3A3446" }, { "Muted", "#6B6478" }, { "Faint", "#9C95A8" },
-            { "AccentGlow", "#26F07820" }, { "Lilac", "#6E50B5" }, { "LilacDim", "#B5A3DD" },
+            { "Bg", "#F5F6F8" }, { "Side", "#FFFFFF" }, { "Panel", "#FFFFFF" }, { "PanelHi", "#EBEDF1" }, { "Well", "#FFFFFF" },
+            { "Line", "#D9DDE3" }, { "LineDim", "#E0E3E8" }, { "BarLine", "#E0E3E8" }, { "BtnBg", "#FFFFFF" }, { "BtnLine", "#B4BAC4" },
+            { "Text", "#16181C" }, { "TextSoft", "#363B44" }, { "Muted", "#5F6570" }, { "Faint", "#6B717C" }, { "SwitchOff", "#7D838E" },
+            { "AccentGlow", "#26F07820" }, { "Lilac", "#4A505A" }, { "LilacDim", "#B4BAC4" },
             { "Green", "#1B7A44" }, { "Amber", "#8F5B00" }, { "Red", "#C2333F" },
-            { "RedBg", "#1AC2333F" }, { "AmberBg", "#1FA66A00" }, { "GreenBg", "#1A1E8E4F" }, { "LilacBg", "#1A7A5CC0" },
-            { "RowSel", "#2EF07820" }, { "RowHover", "#147A5CC0" }, { "RowChild", "#081E1A26" },
-            { "GraphBg", "#FBFAFD" }, { "GraphGrid", "#EEEBF3" }, { "CardLine", "#E4DFEC" },
+            { "RedBg", "#1AC2333F" }, { "AmberBg", "#1FA66A00" }, { "GreenBg", "#1A1E8E4F" }, { "LilacBg", "#0F16181C" },
+            { "RowSel", "#2EF07820" }, { "RowHover", "#0A16181C" }, { "RowChild", "#0816181C" },
+            { "GraphBg", "#FBFBFC" }, { "GraphGrid", "#EBEDF1" }, { "CardLine", "#E0E3E8" },
             { "Chart2", "#7A5CC0" }, { "Chart3", "#1E8E4F" }, { "Chart4", "#1F6FB4" }, { "Chart5", "#A66A00" }, { "Chart6", "#C2333F" },
             { "Chart7", "#0F7F78" }, { "Chart8", "#A2489A" }, { "Chart9", "#6B6478" }, { "ChartFill", "#26F07820" }, { "ChartFill2", "#267A5CC0" },
             { "Estimate", "#6E50B5" }, { "EstimateFill", "#1A7A5CC0" },
-            { "TileBg", "#E6E0F0" }, { "TileText", "#5B3FA8" }, { "CheckedBg", "#26F07820" } };
+            { "TileBg", "#E2E5EA" }, { "TileText", "#4A505A" }, { "CheckedBg", "#26F07820" } };
         public static string ToLight(string xaml)
         {
             foreach (var kv in Light)
@@ -118,14 +118,14 @@ namespace HallowFinancials
             return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
         }
         // the accent for text and thin lines on light backgrounds: darkened in HSL until it reads at 4.5:1 on white - and on the
-        // darkest light surface it sits on (the side bar, #EFECF5), so the "HALLOW" title and sort arrows pass too
+        // darkest light surface it sits on (#EBEDF1, a raised surface), so the sort arrows pass too
         public static string DarkAccent(string accent)
         {
             try
             {
                 var c = Rgba(accent); double h, s, l; ToHsl(c[0], c[1], c[2], out h, out s, out l);
                 var hex = accent.ToUpperInvariant();
-                while ((Contrast(hex, "#FFFFFF") < 4.5 || Contrast(hex, "#EFECF5") < 4.5) && l > 0) { l = Math.Max(0, l - 0.01); hex = FromHsl(h, s, l); }
+                while ((Contrast(hex, "#FFFFFF") < 4.5 || Contrast(hex, "#EBEDF1") < 4.5) && l > 0) { l = Math.Max(0, l - 0.01); hex = FromHsl(h, s, l); }
                 return hex;
             }
             catch { return "#B85410"; }
@@ -157,7 +157,7 @@ namespace HallowFinancials
             foreach (var surface in new[] { new[] { "Bg", bg }, new[] { "Panel", panel }, new[] { "PanelHi", hi }, new[] { "Side", side }, new[] { "RowChild", Over(L("RowChild"), panel) } })
                 foreach (var t in new[] { "Text", "TextSoft", "Muted", "Lilac", "Green", "Amber", "Red" })
                     list.Add(new object[] { t + " on " + surface[0], L(t), surface[1], 4.5 });
-            list.Add(new object[] { "accent text (HALLOW, sort arrow) on Panel", A, panel, 4.5 });
+            list.Add(new object[] { "accent text (sort arrow) on Panel", A, panel, 4.5 });
             list.Add(new object[] { "accent text on Bg", A, bg, 4.5 });
             list.Add(new object[] { "accent text on Side", A, side, 4.5 });
             list.Add(new object[] { "a chip that is on (page colour on the text colour)", bg, L("Text"), 4.5 });

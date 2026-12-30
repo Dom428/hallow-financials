@@ -137,7 +137,7 @@ namespace HallowFinancials
                     {
                         var im = new Image { Source = receiptPic, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = receiptBig ? 480 : 210, HorizontalAlignment = HorizontalAlignment.Left };
                         RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality); AutomationName(im, "Receipt picture " + sh.Name);
-                        view.Children.Add(new Border { Child = im, HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(6), BorderBrush = Ui.R("CardLine"), BorderThickness = new Thickness(1), Padding = new Thickness(1) });
+                        view.Children.Add(new Border { Child = im, HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(9), BorderBrush = Ui.R("CardLine"), BorderThickness = new Thickness(1), Padding = new Thickness(1) });
                     }
                     else view.Children.Add(Ui.T("PDFs aren't shown here. Save a copy to open it in your PDF app.", 12.5, false, Ui.R("TextSoft"), 0));
                     var acts = new WrapPanel { Margin = new Thickness(-10, 8, 0, 0) };
@@ -172,7 +172,7 @@ namespace HallowFinancials
             row.Children.Add(Ui.Btn("Done", () => { receiptUndo = null; BuildPage(); }));
             dp.Children.Add(row);
             dp.Children.Add(new TextBlock { Text = "Removed " + u.Ref.Name + " from " + u.Txn.Description + ". Its encrypted file is deleted for good after " + Receipts.KeepDays + " days.", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-            return new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp };
+            return new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp };
         }
         // the paperclip in a row: with the number of receipts, or a faint one to add the first
         Button Paperclip(Txn t)

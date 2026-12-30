@@ -7,6 +7,8 @@ Part of the Hallow family of Windows apps. Hallow Financials keeps your accounts
 website gives you (or, if you want, sync read-only through SimpleFIN Bridge), and see where the money goes. It never moves money,
 never pays anything and never tells you what to buy or sell. Light and dark mode.
 
+**New in 1.7:** a new look: neutral black or clean white, rounder corners, the pages as icons in a slim bar on the left (hover for the name).
+
 **New in 1.6:** **receipts** and **your own exchange rates**. On the Transactions page every row has a small paperclip: click it, or **drop a
 file on the row**, to keep pictures (JPG, PNG, WebP if Windows can read it) and PDFs with a purchase. They're encrypted with the vault's own
 key but kept as **separate files beside it** (random names that say nothing), so the vault stays small and quick. Pictures are saved again

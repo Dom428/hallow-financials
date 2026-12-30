@@ -8,6 +8,10 @@ HOW TO INSTALL
 2. Right-click the zip > Extract All
 3. Double-click INSTALL.bat (no admin needed)
 
+WHAT'S NEW IN 1.7
+- A new look: neutral black or clean white, rounder corners, the pages as icons in a slim bar on the
+  left (hover for the name).
+
 WHAT'S NEW IN 1.6
 - Receipts: click the paperclip on a transaction, or drop a file on its row, to keep pictures (JPG,
   PNG, WebP if Windows can read it) and PDFs with it. They're encrypted like the vault, in separate

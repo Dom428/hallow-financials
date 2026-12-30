@@ -268,7 +268,7 @@ namespace HallowFinancials
             dp.Children.Add(row);
             var n2 = int.Parse(learn[3]);
             dp.Children.Add(new TextBlock { Text = "Always categorise \"" + learn[2] + "\" as " + d.CatName(learn[1]) + "?" + (n2 > 0 ? " (" + n2 + " other transaction" + (n2 == 1 ? "" : "s") + " from it would follow; ones you set by hand stay.)" : ""), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-            return new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp };
+            return new Border { Background = Ui.R("LilacBg"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 8, 8, 8), Margin = new Thickness(0, 0, 0, 10), Child = dp };
         }
         FrameworkElement TxnEditor()
         {
